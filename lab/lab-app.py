@@ -2,6 +2,8 @@
 """The NGINX lab's backends, on app (192.168.160.20). One program, many ports:
 
 HTTP  8081 app1, 8082 app2, 8083 app3, 8084 app4 (the backup), 8085 mirror
+HTTPS 8443 app-tls (a certificate for app.lab.example from the lab's CA, when
+      /etc/lab-app/app.crt and app.key are there)
       /                   "served by appN"   (header X-App: appN)
       /headers            the request's headers, and "peer: ADDR:PORT"
       /cacheable          the time it answered, Cache-Control: max-age=60
@@ -9,17 +11,20 @@ HTTP  8081 app1, 8082 app2, 8083 app3, 8084 app4 (the backup), 8085 mirror
       /api/...            JSON naming the app and the path
       /_admin/down?s=N    stops listening for N seconds (a server that is down)
       /_admin/count       how many requests this port has had (mirror: 8085)
+      /_admin/ca.pem      the lab CA's certificate (to trust app-tls)
 TCP   9001, 9002          echo: "echo1 LINE" / "echo2 LINE"
 UDP   5301, 5302          echo: "udp1 DATA" / "udp2 DATA"
 """
-import json, socket, socketserver, sys, threading, time
+import json, os, socket, socketserver, ssl, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 HTTP = {8081: "app1", 8082: "app2", 8083: "app3", 8084: "app4", 8085: "mirror"}
+TLS_PORT, TLS_NAME = 8443, "app-tls"
+CERT_DIR = os.environ.get("LAB_APP_CERTS", "/etc/lab-app")
 TCP = {9001: "echo1", 9002: "echo2"}
 UDP = {5301: "udp1", 5302: "udp2"}
-counts = {p: 0 for p in HTTP}
+counts = {p: 0 for p in list(HTTP) + [TLS_PORT]}
 lock = threading.Lock()
 
 
@@ -73,6 +78,12 @@ class Handler(BaseHTTPRequestHandler):
             secs = min(600.0, float(q.get("s", ["30"])[0]))
             self.send(200, "%s is down for %g s\n" % (name, secs))
             threading.Thread(target=go_down, args=(port, secs), daemon=True).start()
+        elif url.path == "/_admin/ca.pem":
+            try:
+                with open(os.path.join(CERT_DIR, "ca.crt")) as f:
+                    self.send(200, f.read(), "application/x-pem-file")
+            except OSError:
+                self.send(404, "no lab CA here\n")
         elif url.path == "/_admin/count":
             with lock:
                 self.send(200, "%d\n" % counts[port])
@@ -86,7 +97,11 @@ servers = {}
 def serve_http(port):
     s = ThreadingHTTPServer(("0.0.0.0", port), Handler)
     s.daemon_threads = True
-    s.port, s.name = port, HTTP[port]
+    s.port, s.name = port, HTTP.get(port, TLS_NAME)
+    if port == TLS_PORT:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(os.path.join(CERT_DIR, "app.crt"), os.path.join(CERT_DIR, "app.key"))
+        s.socket = ctx.wrap_socket(s.socket, server_side=True)
     servers[port] = s
     threading.Thread(target=s.serve_forever, daemon=True).start()
 
@@ -128,6 +143,8 @@ def main():
     ThreadingHTTPServer.allow_reuse_address = True
     for p in HTTP:
         serve_http(p)
+    if os.path.exists(os.path.join(CERT_DIR, "app.crt")):
+        serve_http(TLS_PORT)
     for p, n in TCP.items():
         s = TS(("0.0.0.0", p), Echo)
         s.name = n

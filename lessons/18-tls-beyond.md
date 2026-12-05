@@ -1,0 +1,150 @@
+---
+title: TLS to the backend, passthrough, client certificates
+section: TLS
+learn: proxy_ssl_verify, ssl_preread passthrough, ssl_verify_client, mutual TLS
+lab: clean
+---
+# TLS to the backend, passthrough, client certificates
+
+app also serves HTTPS on 8443 (`served by app-tls`), with a certificate
+for `app.lab.example` from the lab's own CA. Encrypt lb's traffic to it
+and check its certificate; pass TLS through untouched; then make lb ask
+clients for a certificate of their own.
+
+```setup
+firewall-cmd -q --permanent --add-service=http
+firewall-cmd -q --reload
+setsebool -P httpd_can_network_connect on
+cat > /etc/nginx/conf.d/lb.conf <<'X'
+upstream backend {
+    server app:8081;
+    server app:8082;
+    server app:8083;
+}
+server {
+    listen 80;
+    server_name lb lb.lab.example;
+    location / {
+        proxy_pass http://backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+}
+X
+systemctl enable -q --now nginx
+systemctl reload nginx
+# (the backends may still be down from an earlier lesson: wait for them)
+for i in $(seq 45); do
+    curl -fs -o /dev/null http://app:8081/ && curl -fs -o /dev/null http://app:8082/ &&
+        curl -fs -o /dev/null http://app:8083/ && break
+    sleep 2
+done
+firewall-cmd -q --permanent --add-service=https --add-port=8444/tcp --add-port=8445/tcp
+firewall-cmd -q --reload
+semanage permissive -a httpd_t
+mkdir -p /etc/pki/nginx/private
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj /CN=lb.lab.example \
+    -addext subjectAltName=DNS:lb.lab.example,DNS:lb \
+    -keyout /etc/pki/nginx/private/lb.key -out /etc/pki/nginx/lb.crt 2>/dev/null
+chmod 600 /etc/pki/nginx/private/lb.key
+```
+
+> This lesson's lb runs NGINX's SELinux domain permissive, so the new
+> ports bind; the subject is TLS. Three ways TLS meets a proxy:
+> termination (lb decrypts; lesson 17), end-to-end or re-encryption (lb
+> decrypts, then encrypts again to the backend), and passthrough (lb
+> never decrypts: it reads only the name the client asks for, in the TLS
+> hello, and forwards the bytes).
+
+## Trust the lab's CA
+Fetch the lab CA's certificate from app (`curl http://app:8081/_admin/ca.pem`) to `/etc/pki/nginx/lab-ca.crt`. Then `curl --cacert /etc/pki/nginx/lab-ca.crt https://app.lab.example:8443/` on lb should work, without `-k`.
+
+```check
+curl -s --max-time 5 --cacert /etc/pki/nginx/lab-ca.crt https://app.lab.example:8443/ | grep -qx 'served by app-tls'
+```
+
+```solution
+curl -s -o /etc/pki/nginx/lab-ca.crt http://app:8081/_admin/ca.pem
+```
+
+## End to end, verified
+Under `/secure/`, lb proxies to `https://app:8443`, checking app's certificate against the lab CA for the name `app.lab.example`. From app, `curl http://lb/secure/` says `served by app-tls`.
+
+> `proxy_ssl_verify on;` (off by default: NGINX would accept any
+> certificate), `proxy_ssl_trusted_certificate` (the CA),
+> `proxy_ssl_name app.lab.example;` (the name to check, and send as SNI
+> with `proxy_ssl_server_name on;`). A wrong name or CA: 502, and the
+> error log says "upstream SSL certificate verify error".
+
+```check
+nginx -T 2>/dev/null | grep -Eq '^[[:space:]]*proxy_ssl_verify[[:space:]]+on;' &&
+curl -s --max-time 5 -H 'Host: lb' http://127.0.0.1/secure/ | grep -qx 'served by app-tls'
+```
+
+```solution
+sed -i 's|^    location / {|    location /secure/ {\n        proxy_pass https://app:8443;\n        proxy_ssl_verify on;\n        proxy_ssl_trusted_certificate /etc/pki/nginx/lab-ca.crt;\n        proxy_ssl_name app.lab.example;\n        proxy_ssl_server_name on;\n    }\n\n    location / {|' /etc/nginx/conf.d/lb.conf
+nginx -t -q && systemctl reload nginx
+```
+
+## Passthrough
+On TCP port 8444, pass TLS through to `app:8443` without decrypting it. From app, `openssl s_client -connect lb:8444 -servername app.lab.example` should show app's own certificate.
+
+> A `stream` server (top level of nginx.conf, as in lesson 12) with
+> `proxy_pass app:8443;`. To send different names to different backends
+> on one port: `ssl_preread on;` and a `map $ssl_preread_server_name
+> ...`. lb cannot see or change the requests: no headers, no caching, no
+> path routing.
+
+```check host=app
+echo | timeout 5 openssl s_client -connect lb:8444 -servername app.lab.example 2>/dev/null |
+    grep -Eq '^subject=.*CN ?= ?app\.lab\.example'
+```
+
+```solution
+mkdir -p /etc/nginx/stream.d
+cat > /etc/nginx/stream.d/passthrough.conf <<'X'
+server {
+    listen 8444;
+    ssl_preread on;
+    proxy_pass app:8443;
+}
+X
+grep -q '^stream {' /etc/nginx/nginx.conf || printf '\nstream {\n    include /etc/nginx/stream.d/*.conf;\n}\n' >> /etc/nginx/nginx.conf
+nginx -t -q && systemctl reload nginx
+```
+
+## Clients prove who they are
+Make a CA for clients (`/etc/pki/nginx/clients-ca.crt`, its key beside it in `private/`), and from it a certificate for `CN=ops`: `/root/client.crt` and `/root/client.key`. Then a server on 8445 (TLS, lb's certificate) that requires a client certificate from that CA and answers `hello CN=ops` (`$ssl_client_s_dn`).
+
+> `ssl_client_certificate` (the CA clients' certificates must come
+> from) and `ssl_verify_client on;` (`optional` lets the request in and
+> sets `$ssl_client_verify`). No certificate: 400 "No required SSL
+> certificate was sent". Mutual TLS: each side proves itself.
+
+```check
+[ "$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 https://127.0.0.1:8445/)" = 400 ] &&
+curl -sk --max-time 5 --cert /root/client.crt --key /root/client.key https://127.0.0.1:8445/ | grep -qx 'hello CN=ops'
+```
+
+```solution
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=Lab clients CA" \
+    -keyout /etc/pki/nginx/private/clients-ca.key -out /etc/pki/nginx/clients-ca.crt 2>/dev/null
+openssl req -newkey rsa:2048 -nodes -subj /CN=ops -keyout /root/client.key -out /root/client.csr 2>/dev/null
+openssl x509 -req -in /root/client.csr -CA /etc/pki/nginx/clients-ca.crt \
+    -CAkey /etc/pki/nginx/private/clients-ca.key -CAcreateserial -days 365 -out /root/client.crt 2>/dev/null
+chmod 600 /root/client.key /etc/pki/nginx/private/clients-ca.key
+cat > /etc/nginx/conf.d/mtls.conf <<'X'
+server {
+    listen 8445 ssl;
+    server_name lb.lab.example;
+    ssl_certificate /etc/pki/nginx/lb.crt;
+    ssl_certificate_key /etc/pki/nginx/private/lb.key;
+    ssl_client_certificate /etc/pki/nginx/clients-ca.crt;
+    ssl_verify_client on;
+    default_type text/plain;
+    return 200 "hello $ssl_client_s_dn\n";
+}
+X
+nginx -t -q && systemctl reload nginx
+```

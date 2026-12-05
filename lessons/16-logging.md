@@ -1,6 +1,6 @@
 ---
 title: Logging
-section: Troubleshooting
+section: Logging
 learn: log_format, access_log per server, error_log and its levels, upstream variables
 lab: clean
 ---

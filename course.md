@@ -49,6 +49,7 @@ what the questions ask about (why, not only how).
 | 8081, 8082, 8083 | `served by app1`, `app2`, `app3` (header `X-App`) |
 | 8084 | `app4`, the spare (for a backup server) |
 | 8085 | `mirror` (counts what it is sent) |
+| 8443 | HTTPS, `app-tls`: a certificate from app's CA (`/_admin/ca.pem` on any HTTP port) |
 | any of them | `/headers` (what it received, and from which address and port), `/cacheable` (the time, cacheable for 60 s), `/slow?s=N`, `/api/...` (JSON) |
 | any of them | `/_admin/down?s=N`: stops listening for N seconds, a server that is down |
 | 9001, 9002 TCP | echo: `echo1 LINE`, `echo2 LINE` |

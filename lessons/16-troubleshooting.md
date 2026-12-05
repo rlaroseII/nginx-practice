@@ -1,0 +1,92 @@
+---
+title: Broken on purpose
+section: Troubleshooting
+learn: nginx -t, systemctl status, journalctl, the error log, SELinux ports, reload versus restart
+lab: clean
+---
+# Broken on purpose
+
+lb starts this lesson broken: NGINX does not start. Find out why, fix it,
+then make a change without dropping anyone.
+
+```setup
+firewall-cmd -q --permanent --add-service=http
+firewall-cmd -q --reload
+mkdir -p /srv/maint
+echo 'down for maintenance' > /srv/maint/index.html
+semanage fcontext -a -t httpd_sys_content_t '/srv/maint(/.*)?'
+restorecon -R /srv/maint
+cat > /etc/nginx/conf.d/maint.conf <<'X'
+server {
+    listen 8090;
+    server_name _;
+    root /srv/maint
+}
+X
+systemctl enable -q nginx
+systemctl restart nginx 2>/dev/null || true
+```
+
+> The order to look: `systemctl status nginx` (did it start, and the last
+> lines it logged), `nginx -t` (is the configuration valid; it names the
+> file and line), `journalctl -u nginx`, `/var/log/nginx/error.log`, and
+> for "Permission denied" `ausearch -m AVC -ts recent`.
+>
+> Error codes: 404 no such file; 403 not allowed (permissions, SELinux,
+> deny, an index missing in a folder); 502 the backend refused or broke
+> the connection; 504 the backend took too long; 413 the request body was
+> larger than `client_max_body_size`.
+
+## It does not start
+Make the configuration valid: `nginx -t` should pass.
+
+```check
+nginx -t -q 2>/dev/null
+```
+
+```solution
+sed -i 's|^    root /srv/maint$|    root /srv/maint;|' /etc/nginx/conf.d/maint.conf
+```
+
+## Running, and serving 8090
+Get NGINX running, serving the maintenance page on port 8090 to app.
+
+> nginx -t passing does not mean it can start: binding port 8090 is
+> refused by SELinux (only ports labelled http_port_t), and the firewall
+> must let 8090 in. `semanage port -l | grep http_port_t`.
+
+```check host=app
+curl -s --max-time 5 http://lb:8090/ | grep -qx 'down for maintenance'
+```
+
+```solution
+semanage port -a -t http_port_t -p tcp 8090
+firewall-cmd -q --permanent --add-port=8090/tcp
+firewall-cmd -q --reload
+systemctl restart nginx
+```
+
+## A change without a restart
+Change the page to say `back soon`, and apply it with a reload, not a restart: the master process should stay the one that has been running, with new workers under it.
+
+> A reload (`systemctl reload nginx`, `nginx -s reload`, or `kill -HUP`
+> the master) keeps the master and its open ports; new workers start with
+> the new configuration and old ones finish their requests. A restart
+> drops every connection. `nginx -s quit` stops gracefully, `nginx -s
+> stop` at once (TERM). `kill -USR1` reopens the log files (after
+> rotating them).
+
+```check
+pid=$(cat /run/nginx.pid) &&
+m=$(ps -o etimes= -p "$pid" | tr -d ' ') &&
+w=$(ps --ppid "$pid" -o etimes=,cmd= | awk '/worker process/ { print $1 }' | sort -n | head -1) &&
+[ -n "$w" ] && [ $((m - w)) -ge 2 ] &&
+curl -s --max-time 5 http://127.0.0.1:8090/ | grep -qx 'back soon'
+```
+
+```solution
+sleep 3
+echo 'back soon' > /srv/maint/index.html
+systemctl reload nginx
+sleep 1
+```

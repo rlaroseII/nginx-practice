@@ -1,0 +1,398 @@
+#!/usr/bin/env bash
+# lab/up: builds the NGINX practice lab on this computer, from nothing.
+#
+#   lb    192.168.160.10  where NGINX runs and the lessons' work is done
+#                         (1 GiB): NGINX installed, not yet started
+#   app   192.168.160.20  the backends NGINX sends traffic to (768 MiB):
+#                         HTTP on 8081-8085, TCP echo on 9001-9002, UDP
+#                         echo on 5301-5302 (lab-app.py)
+#
+# It installs KVM and libvirt if they are missing, makes a libvirt network
+# and a storage pool, downloads AlmaLinux 10's cloud image (and checks it
+# against AlmaLinux's CHECKSUM), makes both machines with cloud-init, sets
+# them up (provision-*.sh), and keeps a clean copy of each system disk:
+# lab/reset puts lb back to it before a lesson that starts clean. Run it as
+# yourself; it asks for sudo when it needs it.
+#
+#   lab/up              build (or, if built, start the machines)
+#   lab/up --rebuild    remove the machines and build them again
+#
+# Environment: NGINX_IMAGE_URL (another qcow2 cloud image, with
+# NGINX_IMAGE_SHA256), NGINX_LB_MEM / NGINX_APP_MEM (MiB).
+set -euo pipefail
+
+LAB_DIR=$(cd "$(dirname "$0")" && pwd)
+STATE="$LAB_DIR/.state"
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/nginx-practice"
+POOL=nginx-practice
+POOL_DIR=${NGINX_POOL_DIR:-/var/lib/libvirt/images/nginx-practice}
+CONNECT=qemu:///system
+NET=nginx-lab
+SUBNET=192.168.160
+IMAGE_URL=${NGINX_IMAGE_URL:-https://repo.almalinux.org/almalinux/10/cloud/x86_64/images/AlmaLinux-10-GenericCloud-latest.x86_64.qcow2}
+IMAGE_SUM_URL=${NGINX_IMAGE_SUM_URL:-${IMAGE_URL%/*}/CHECKSUM}
+IMAGE_NAME=${IMAGE_URL##*/}
+BASE=base.qcow2
+LB_MEM=${NGINX_LB_MEM:-1024}
+APP_MEM=${NGINX_APP_MEM:-768}
+ROOT_SIZE=20G
+# the machines' short names (ssh, cloud-init); libvirt knows them as nginx-NAME
+MACHINES=(app lb)
+declare -A IP=([lb]=$SUBNET.10 [app]=$SUBNET.20)
+declare -A MAC=([lb]=52:54:00:ec:30:10 [app]=52:54:00:ec:30:20)
+declare -A MEM=([lb]=$LB_MEM [app]=$APP_MEM)
+declare -A CPUS=([lb]=1 [app]=1)
+dom() { echo "nginx-$1"; }
+
+say()  { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
+note() { printf '    %s\n' "$*"; }
+die()  { printf '\nlab/up: %s\n' "$*" >&2; exit 1; }
+v()    { sudo virsh -q -c "$CONNECT" "$@"; }
+
+usage() {
+    sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'
+    exit "${1:-0}"
+}
+
+REBUILD=0
+for a in "$@"; do
+    case "$a" in
+        --rebuild) REBUILD=1 ;;
+        -h|--help) usage 0 ;;
+        *) printf 'lab/up: unknown option %s\n\n' "$a" >&2; usage 2 ;;
+    esac
+done
+
+# --- is this computer able to? ----------------------------------------------
+preflight() {
+    say "Checking this computer"
+    [ "$(id -u)" -ne 0 ] || die "run it as yourself, not root (it uses sudo where it needs to)"
+    [ "$(uname -m)" = x86_64 ] || die "the lab's image is for x86_64; this is $(uname -m)"
+    command -v dnf >/dev/null || die "it needs dnf (Fedora, RHEL, Alma, Rocky)"
+    if [ ! -e /dev/kvm ] && [ -z "${NGINX_NO_KVM_CHECK:-}" ]; then   # (that: tests of this script)
+        if grep -Eqw 'vmx|svm' /proc/cpuinfo; then
+            note "/dev/kvm is not there yet; installing KVM should add it."
+        else
+            die "this CPU shows no virtualization (vmx/svm): turn on VT-x or AMD-V in the firmware settings"
+        fi
+    fi
+    local avail_mb need_mb=$((LB_MEM + APP_MEM + 512))
+    avail_mb=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)
+    if [ "$avail_mb" -lt "$need_mb" ]; then
+        note "warning: $avail_mb MiB of memory free; the lab wants about $need_mb."
+        note "Close something, or set NGINX_LB_MEM=768 NGINX_APP_MEM=512."
+    fi
+    local where=$POOL_DIR
+    while [ ! -d "$where" ]; do where=$(dirname "$where"); done
+    local free_gb
+    free_gb=$(df -P -BG "$where" | awk 'NR == 2 { gsub("G", "", $4); print $4 }')
+    [ "$free_gb" -ge 10 ] || die "only ${free_gb} GiB free under $where; the lab wants 10"
+    if ip -4 route 2>/dev/null | grep -q "^$SUBNET\." && ! sudo virsh -q -c "$CONNECT" net-info "$NET" >/dev/null 2>&1; then
+        die "$SUBNET.0/24 is already in use on this computer (ip route); the lab needs it"
+    fi
+    note "ok: $(nproc) CPUs, $avail_mb MiB free, ${free_gb} GiB free under $where"
+}
+
+# --- KVM and libvirt -----------------------------------------------------------
+install_packages() {
+    say "KVM and libvirt"
+    local want=(qemu-kvm qemu-img libvirt-daemon-kvm libvirt-daemon-config-network libvirt-client
+                virt-install xorriso curl openssh-clients) missing=()
+    for p in "${want[@]}"; do rpm -q "$p" >/dev/null 2>&1 || missing+=("$p"); done
+    if [ "${#missing[@]}" -gt 0 ]; then
+        note "installing: ${missing[*]}"
+        sudo dnf -y install "${missing[@]}"
+    else
+        note "already installed"
+    fi
+    if systemctl list-unit-files virtqemud.socket >/dev/null 2>&1 &&
+       systemctl list-unit-files virtqemud.socket | grep -q virtqemud; then
+        sudo systemctl enable --now virtqemud.socket virtnetworkd.socket virtstoraged.socket >/dev/null 2>&1 ||
+            sudo systemctl enable --now libvirtd
+    else
+        sudo systemctl enable --now libvirtd
+    fi
+    if ! id -nG "$USER" | tr ' ' '\n' | grep -qx libvirt; then
+        sudo usermod -aG libvirt "$USER"
+        note "added $USER to the libvirt group: after you next log in, lab/reset needs no sudo"
+    fi
+    [ -e /dev/kvm ] || [ -n "${NGINX_NO_KVM_CHECK:-}" ] || die "/dev/kvm is still missing: is virtualization on in the firmware?"
+}
+
+# --- networks and storage ------------------------------------------------------
+networks() {
+    say "Network: $NET ($SUBNET.0/24, NAT)"
+    if ! v net-info "$NET" >/dev/null 2>&1; then
+        local x="$STATE/$NET.xml"
+        cat > "$x" <<EOF
+<network>
+  <name>$NET</name>
+  <forward mode='nat'/>
+  <bridge name='virbr-nginx' stp='on' delay='0'/>
+  <domain name='lab.example' localOnly='yes'/>
+  <ip address='$SUBNET.1' netmask='255.255.255.0'>
+    <dhcp>
+      <range start='$SUBNET.100' end='$SUBNET.199'/>
+      <host mac='${MAC[lb]}' name='lb' ip='${IP[lb]}'/>
+      <host mac='${MAC[app]}' name='app' ip='${IP[app]}'/>
+    </dhcp>
+  </ip>
+</network>
+EOF
+        v net-define "$x" >/dev/null
+    fi
+    v net-autostart "$NET" >/dev/null
+    v net-info "$NET" | grep -Eq '^Active: +yes' || v net-start "$NET" >/dev/null
+    note "ok"
+}
+
+pool() {
+    say "Storage: $POOL_DIR"
+    if ! v pool-info "$POOL" >/dev/null 2>&1; then
+        v pool-define-as "$POOL" dir --target "$POOL_DIR" >/dev/null
+        v pool-build "$POOL" >/dev/null
+    fi
+    v pool-autostart "$POOL" >/dev/null
+    v pool-info "$POOL" | grep -Eq '^State: +running' || v pool-start "$POOL" >/dev/null
+    note "ok"
+}
+
+# --- the image -----------------------------------------------------------------
+image() {
+    say "The system image: $IMAGE_NAME"
+    mkdir -p "$CACHE"
+    local img="$CACHE/$IMAGE_NAME"
+    if [ ! -s "$img" ]; then
+        note "downloading (about 500 MB)"
+        curl -fL --retry 3 --progress-bar -o "$img.part" "$IMAGE_URL"
+        mv "$img.part" "$img"
+    fi
+    local sha=${NGINX_IMAGE_SHA256:-}
+    if [ -z "$sha" ]; then
+        local sums
+        sums=$(curl -fsSL --retry 3 "$IMAGE_SUM_URL") ||
+            die "could not fetch $IMAGE_SUM_URL to check the image (or set NGINX_IMAGE_SHA256)"
+        sha=$(printf '%s\n' "$sums" | grep -F "$IMAGE_NAME" | grep -oE '\b[0-9a-f]{64}\b' | head -1)
+        [ -n "$sha" ] || die "$IMAGE_NAME is not in $IMAGE_SUM_URL (set NGINX_IMAGE_SHA256 to its sha256)"
+    fi
+    local got
+    got=$(sha256sum "$img" | cut -d' ' -f1)
+    if [ "$got" != "$sha" ]; then
+        rm -f "${img:?}"
+        die "the image's sha256 is $got, not $sha: removed; run lab/up again to download it again"
+    fi
+    note "sha256 checked"
+    if ! sudo cmp -s "$img" "$POOL_DIR/$BASE" 2>/dev/null; then
+        sudo install -m 0644 "$img" "$POOL_DIR/$BASE"
+        v pool-refresh "$POOL" >/dev/null
+    fi
+}
+
+# --- the machines ----------------------------------------------------------------
+ssh_key() {
+    if [ ! -f "$STATE/id_ed25519" ]; then
+        ssh-keygen -q -t ed25519 -N '' -C nginx-lab -f "$STATE/id_ed25519"
+    fi
+    chmod 600 "$STATE/id_ed25519"
+}
+
+ssh_config() {
+    local f="$LAB_DIR/ssh_config.new"
+    {
+        echo "# Written by lab/up: how cnotes (and you) reach the lab. ssh -F lab/ssh_config lb"
+        for m in lb app; do
+            cat <<EOF
+Host $m
+  HostName ${IP[$m]}
+  User student
+  IdentityFile $STATE/id_ed25519
+  IdentitiesOnly yes
+  StrictHostKeyChecking no
+  UserKnownHostsFile /dev/null
+  LogLevel ERROR
+EOF
+        done
+    } > "$f"
+    mv "$f" "$LAB_DIR/ssh_config"
+}
+
+user_data() {   # machine
+    local m=$1 key
+    key=$(cat "$STATE/id_ed25519.pub")
+    cat <<EOF
+#cloud-config
+hostname: $m
+fqdn: $m.lab.example
+prefer_fqdn_over_hostname: true
+users:
+  - name: student
+    groups: [wheel]
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    shell: /bin/bash
+    lock_passwd: false
+    ssh_authorized_keys:
+      - $key
+chpasswd:
+  expire: false
+  users:
+    - {name: root, password: redhat, type: text}
+    - {name: student, password: student, type: text}
+ssh_pwauth: true
+runcmd:
+  - [sh, -c, "grep -q lab.example /etc/hosts || printf '${IP[lb]} lb.lab.example lb\\\\n${IP[app]} app.lab.example app\\\\n' >> /etc/hosts"]
+EOF
+}
+
+osinfo_args() {
+    local list
+    list=$(virt-install --osinfo list 2>/dev/null || true)
+    if [ -z "$list" ]; then
+        echo "--os-variant generic"
+        return
+    fi
+    for id in almalinux10 rhel10.0 almalinux9 rhel9.0 linux2022; do
+        if printf '%s\n' "$list" | tr ',' '\n' | tr -d ' ' | grep -qx "$id"; then
+            echo "--osinfo $id"
+            return
+        fi
+    done
+    echo "--osinfo detect=on,require=off"
+}
+
+make_machine() {   # machine
+    local m=$1
+    if v dominfo "$(dom "$m")" >/dev/null 2>&1; then
+        note "$m: already there"
+        return
+    fi
+    note "$m: ${MEM[$m]} MiB, ${CPUS[$m]} CPU, ${IP[$m]}"
+    local d="$STATE/cloud-init-$m"
+    mkdir -p "$d"
+    user_data "$m" > "$d/user-data"
+    printf 'instance-id: nginx-%s\nlocal-hostname: %s\n' "$m" "$m" > "$d/meta-data"
+    sudo rm -f "${POOL_DIR:?}/${m:?}.qcow2" "${POOL_DIR:?}/${m:?}-clean.qcow2"
+    sudo qemu-img create -q -f qcow2 -F qcow2 -b "$POOL_DIR/$BASE" "$POOL_DIR/$m-build.qcow2" "$ROOT_SIZE"
+    sudo mv "$POOL_DIR/$m-build.qcow2" "$POOL_DIR/$m.qcow2"
+    local disks=(--disk "path=$POOL_DIR/$m.qcow2,format=qcow2,bus=virtio")
+    local nets=(--network "network=$NET,mac=${MAC[$m]},model=virtio")
+    v pool-refresh "$POOL" >/dev/null
+    # shellcheck disable=SC2046   # (osinfo_args: two words on purpose)
+    sudo virt-install --connect "$CONNECT" --name "$(dom "$m")" \
+        --memory "${MEM[$m]}" --vcpus "${CPUS[$m]}" --cpu host-passthrough \
+        $(osinfo_args) --import "${disks[@]}" "${nets[@]}" \
+        --cloud-init "user-data=$d/user-data,meta-data=$d/meta-data" \
+        --graphics none --console pty,target_type=serial \
+        --noautoconsole >/dev/null
+}
+
+wait_ssh() {   # machine [seconds]
+    local m=$1 secs=${2:-300} t=0
+    while ! ssh -F "$LAB_DIR/ssh_config" -o ConnectTimeout=5 -o BatchMode=yes "$m" true 2>/dev/null; do
+        t=$((t + 5))
+        [ "$t" -lt "$secs" ] || die "$m did not answer ssh in ${secs}s: lab/console $m shows its screen"
+        sleep 5
+    done
+}
+
+provision() {   # machine
+    local m=$1
+    note "$m: waiting for its first boot"
+    wait_ssh "$m"
+    ssh -F "$LAB_DIR/ssh_config" "$m" 'sudo cloud-init status --wait >/dev/null 2>&1 || true'
+    note "$m: setting up (provision-$m.sh)"
+    if [ "$m" = app ]; then                 # (its backends)
+        ssh -F "$LAB_DIR/ssh_config" "$m" 'sudo tee /usr/local/bin/lab-app.py >/dev/null' < "$LAB_DIR/lab-app.py"
+    fi
+    ssh -F "$LAB_DIR/ssh_config" "$m" 'sudo bash -s' < "$LAB_DIR/provision-$m.sh"
+    # cloud-init's job is done; it must not run again after a reset
+    ssh -F "$LAB_DIR/ssh_config" "$m" 'sudo touch /etc/cloud/cloud-init.disabled'
+}
+
+shut_down() {   # machine
+    local m t=0
+    m=$(dom "$1")
+    v domstate "$m" | grep -q 'shut off' && return
+    v shutdown "$m" >/dev/null
+    while ! v domstate "$m" | grep -q 'shut off'; do
+        t=$((t + 2))
+        if [ "$t" -ge 120 ]; then v destroy "$m" >/dev/null; break; fi
+        sleep 2
+    done
+}
+
+keep_clean() {   # machine: its disk as it is now is "clean"; it runs on a copy
+    local m=$1
+    note "$m: keeping a clean copy of its disk"
+    shut_down "$m"
+    sudo qemu-img convert -O qcow2 "$POOL_DIR/$m.qcow2" "$POOL_DIR/$m-clean.qcow2"
+    sudo rm -f "${POOL_DIR:?}/${m:?}.qcow2"
+    sudo qemu-img create -q -f qcow2 -F qcow2 -b "$POOL_DIR/$m-clean.qcow2" "$POOL_DIR/$m.qcow2"
+    v pool-refresh "$POOL" >/dev/null
+}
+
+start() {   # machine
+    local m
+    m=$(dom "$1")
+    v domstate "$m" | grep -q running || v start "$m" >/dev/null
+}
+
+remove_machines() {
+    say "Removing the lab's machines"
+    for m in "${MACHINES[@]}"; do
+        if v dominfo "$(dom "$m")" >/dev/null 2>&1; then
+            v destroy "$(dom "$m")" >/dev/null 2>&1 || true
+            v undefine "$(dom "$m")" --nvram >/dev/null 2>&1 || v undefine "$(dom "$m")" >/dev/null
+        fi
+        sudo rm -f "${POOL_DIR:?}/${m:?}.qcow2" "${POOL_DIR:?}/${m:?}-clean.qcow2" "${POOL_DIR:?}/${m:?}-build.qcow2"
+    done
+    v pool-refresh "$POOL" >/dev/null 2>&1 || true
+}
+
+built() {
+    for m in "${MACHINES[@]}"; do
+        v dominfo "$(dom "$m")" >/dev/null 2>&1 || return 1
+        sudo test -f "$POOL_DIR/$m-clean.qcow2" || return 1
+    done
+}
+
+# --- go ------------------------------------------------------------------------
+mkdir -p "$STATE"
+chmod 700 "$STATE"
+sudo -v || die "it needs sudo"
+preflight
+install_packages
+networks
+pool
+ssh_key
+ssh_config
+[ "$REBUILD" -eq 0 ] || remove_machines
+
+if built; then
+    say "The lab is already built: starting it"
+    for m in "${MACHINES[@]}"; do start "$m"; done
+    for m in "${MACHINES[@]}"; do wait_ssh "$m"; note "$m: up"; done
+else
+    remove_machines >/dev/null   # (whatever half-made machine a stopped run left)
+    image
+    say "Making the machines"
+    for m in "${MACHINES[@]}"; do make_machine "$m"; done
+    say "Setting them up"
+    for m in "${MACHINES[@]}"; do provision "$m"; done
+    say "Keeping clean copies"
+    for m in "${MACHINES[@]}"; do keep_clean "$m"; done
+    for m in "${MACHINES[@]}"; do start "$m"; done
+    for m in "${MACHINES[@]}"; do wait_ssh "$m"; note "$m: up"; done
+fi
+
+say "The lab is up"
+cat <<EOF
+    lb    ${IP[lb]}   ssh -F lab/ssh_config lb    (NGINX: installed, not started)
+    app   ${IP[app]}   ssh -F lab/ssh_config app   (the backends)
+    Logins: student / student (sudo without a password), root / redhat
+    (on the consoles: lab/console lb). Both machines are reachable only
+    from this computer; libvirt names them nginx-lb and nginx-app.
+
+    Next, in the course's folder:  cnotes course .
+    Stop them:  sudo virsh shutdown nginx-lb; sudo virsh shutdown nginx-app
+    (lab/up starts them again). Remove them:  lab/down
+EOF

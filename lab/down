@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# lab/down: removes the lab's machines and their disks. lab/up makes them
+# again (from the downloaded image, which is kept).
+#   lab/down          the machines and their disks
+#   lab/down --all    also the network, the storage pool, the image
+set -euo pipefail
+LAB_DIR=$(cd "$(dirname "$0")" && pwd)
+POOL=nginx-practice
+POOL_DIR=${NGINX_POOL_DIR:-/var/lib/libvirt/images/nginx-practice}
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/nginx-practice"
+v() { sudo virsh -q -c qemu:///system "$@"; }
+
+all=0
+case "${1:-}" in --all) all=1 ;; "") ;; *) echo "usage: lab/down [--all]" >&2; exit 2 ;; esac
+
+for m in lb app; do
+    if v dominfo "nginx-$m" >/dev/null 2>&1; then
+        echo "removing $m"
+        v destroy "nginx-$m" >/dev/null 2>&1 || true
+        v undefine "nginx-$m" --nvram >/dev/null 2>&1 || v undefine "nginx-$m" >/dev/null
+    fi
+done
+sudo rm -f "${POOL_DIR:?}"/lb*.qcow2 "${POOL_DIR:?}"/app*.qcow2
+rm -f "${LAB_DIR:?}/ssh_config"
+if [ "$all" -eq 1 ]; then
+    v net-destroy nginx-lab >/dev/null 2>&1 || true
+    v net-undefine nginx-lab >/dev/null 2>&1 || true
+    v pool-destroy "$POOL" >/dev/null 2>&1 || true
+    v pool-undefine "$POOL" >/dev/null 2>&1 || true
+    sudo rm -rf "${POOL_DIR:?}"
+    rm -rf "${CACHE:?}" "${LAB_DIR:?}/.state"
+    echo "removed the network, the storage pool and the image too"
+fi
+echo "done"

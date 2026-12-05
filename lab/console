@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# lab/console MACHINE: its console (the screen it would have), for when ssh
+# cannot reach it. Ctrl-] leaves. Logins: root / redhat, student / student.
+set -euo pipefail
+m=${1:-lb}
+case "$m" in lb|app) ;; *) echo "usage: lab/console lb|app" >&2; exit 2 ;; esac
+if virsh -q -c qemu:///system list >/dev/null 2>&1; then
+    exec virsh -c qemu:///system console "nginx-$m"
+fi
+exec sudo virsh -c qemu:///system console "nginx-$m"

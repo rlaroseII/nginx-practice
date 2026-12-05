@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# lab/reset NAME [MACHINE...]: cnotes runs this before a lesson that starts
+# clean (lab: NAME in its frontmatter). It puts lb (or the machines named)
+# back as lab/up left it: a fresh copy of its clean disk, then it starts
+# it and waits for ssh. About a minute. NAME is "clean", the one state the
+# lab keeps.
+set -euo pipefail
+LAB_DIR=$(cd "$(dirname "$0")" && pwd)
+POOL=nginx-practice
+POOL_DIR=${NGINX_POOL_DIR:-/var/lib/libvirt/images/nginx-practice}
+
+name=${1:-}
+[ "$name" = clean ] || { echo "lab/reset: the lab keeps one state, clean (not '$name')" >&2; exit 2; }
+shift
+machines=("$@")
+[ "${#machines[@]}" -gt 0 ] || machines=(lb)
+
+# libvirt as yourself (in the libvirt group), else with sudo
+if virsh -q -c qemu:///system list >/dev/null 2>&1; then
+    v() { virsh -q -c qemu:///system "$@"; }
+else
+    v() { sudo virsh -q -c qemu:///system "$@"; }
+fi
+
+for m in "${machines[@]}"; do
+    case "$m" in lb|app) ;; *) echo "lab/reset: no machine '$m'" >&2; exit 2 ;; esac
+    d="nginx-$m"
+    v dominfo "$d" >/dev/null 2>&1 || { echo "lab/reset: $m is not there: run lab/up" >&2; exit 1; }
+    v vol-info "$m-clean.qcow2" --pool "$POOL" >/dev/null 2>&1 ||
+        { echo "lab/reset: $m has no clean copy: run lab/up" >&2; exit 1; }
+    echo "$m: back to clean"
+    v destroy "$d" >/dev/null 2>&1 || true
+    v vol-delete "$m.qcow2" --pool "$POOL" >/dev/null 2>&1 || true
+    size=$(v vol-info "$m-clean.qcow2" --pool "$POOL" --bytes | awk '/^Capacity:/ { print $2 }')
+    v vol-create-as "$POOL" "$m.qcow2" "$size" --format qcow2 \
+        --backing-vol "$POOL_DIR/$m-clean.qcow2" --backing-vol-format qcow2 >/dev/null
+    v start "$d" >/dev/null
+done
+
+for m in "${machines[@]}"; do
+    printf '%s: starting' "$m"
+    t=0
+    until ssh -F "$LAB_DIR/ssh_config" -o ConnectTimeout=5 -o BatchMode=yes "$m" true 2>/dev/null; do
+        t=$((t + 5))
+        if [ "$t" -ge 240 ]; then
+            echo; echo "lab/reset: $m did not answer ssh: lab/console $m shows its screen" >&2
+            exit 1
+        fi
+        printf '.'
+        sleep 5
+    done
+    echo " up"
+done

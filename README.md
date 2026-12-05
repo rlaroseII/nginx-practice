@@ -37,6 +37,7 @@ anew. It can run beside the EX200 lab (another network, other names).
 |---|---|
 | `lab/up` | build, or start what is built |
 | `lab/reset clean [lb app]` | a machine back to clean, in about a minute (cnotes runs it before each lesson) |
+| `lab/ssh lb` | a shell on a machine (`lab/ssh app` for the other), as student; `sudo -i` for root |
 | `lab/console lb` | the machine's console (Ctrl-] leaves) |
 | `lab/down` | remove the machines (`--all`: the network, pool and image too) |
 

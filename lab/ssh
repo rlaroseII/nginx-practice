@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# lab/ssh MACHINE [COMMAND]: a shell on one of the lab's machines, from a
+# terminal of your own (in cnotes, `$` does the same beside the notes).
+# You log in as student; `sudo -i` makes you root.
+set -euo pipefail
+m=${1:-lb}
+case "$m" in lb|app) ;; *) echo "usage: lab/ssh lb | app [COMMAND]" >&2; exit 2 ;; esac
+shift || true
+exec ssh -F "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ssh_config" "$m" "$@"

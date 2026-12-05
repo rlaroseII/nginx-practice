@@ -32,8 +32,10 @@ what the questions ask about (why, not only how).
 
 ## How a lesson goes
 
-- The box at the bottom says what to do. `$` opens a shell on lb beside
-  the notes; `sudo -i` there.
+- You work on lb, not on this computer. The box at the bottom says what to
+  do; `$` opens a shell on lb beside the notes (its prompt says
+  `student@lb`), and `sudo -i` there. From a terminal of your own:
+  `lab/ssh lb` in this folder.
 - Each step is checked every few seconds. Do it, and the box moves on.
 - Most lessons start from a clean lb, with NGINX already set up as far as
   the lesson needs (a pool of three backends, say).

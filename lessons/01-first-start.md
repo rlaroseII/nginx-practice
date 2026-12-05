@@ -6,8 +6,14 @@ lab: clean
 ---
 # NGINX's first start, and its files
 
-NGINX is installed on lb (`dnf install nginx`), not yet running. Start it,
-let clients reach it, and find your way around its configuration.
+Everything in this course is done on lb, the lab's load balancer, not on
+this computer. Press `$`: a shell on lb opens beside these notes. Its
+prompt says `student@lb`; if it says your own computer's name, you are in
+the wrong place. `sudo -i` there makes you root, as on the exam. (From a
+terminal of your own: `lab/ssh lb` in the course's folder.)
+
+NGINX is already installed on lb, not yet running. Start it, let clients
+reach it, and find your way around its configuration.
 
 > NGINX is a web server, a reverse proxy, a load balancer, a content cache
 > and an API gateway: one program, one configuration language. One master

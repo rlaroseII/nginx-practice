@@ -87,7 +87,7 @@ preflight() {
     local free_gb
     free_gb=$(df -P -BG "$where" | awk 'NR == 2 { gsub("G", "", $4); print $4 }')
     [ "$free_gb" -ge 10 ] || die "only ${free_gb} GiB free under $where; the lab wants 10"
-    if ip -4 route 2>/dev/null | grep -q "^$SUBNET\." && ! sudo virsh -q -c "$CONNECT" net-info "$NET" >/dev/null 2>&1; then
+    if grep -q "^$SUBNET\." <<<"$(ip -4 route 2>/dev/null || true)" && ! sudo virsh -q -c "$CONNECT" net-info "$NET" >/dev/null 2>&1; then
         die "$SUBNET.0/24 is already in use on this computer (ip route); the lab needs it"
     fi
     note "ok: $(nproc) CPUs, $avail_mb MiB free, ${free_gb} GiB free under $where"
@@ -112,7 +112,7 @@ install_packages() {
     else
         sudo systemctl enable --now libvirtd
     fi
-    if ! id -nG "$USER" | tr ' ' '\n' | grep -qx libvirt; then
+    if ! grep -qx libvirt <<<"$(id -nG "$USER" | tr ' ' '\n')"; then
         sudo usermod -aG libvirt "$USER"
         note "added $USER to the libvirt group: after you next log in, lab/reset needs no sudo"
     fi
@@ -142,7 +142,7 @@ EOF
         v net-define "$x" >/dev/null
     fi
     v net-autostart "$NET" >/dev/null
-    v net-info "$NET" | grep -Eq '^Active: +yes' || v net-start "$NET" >/dev/null
+    grep -Eq '^Active: +yes' <<<"$(v net-info "$NET" 2>/dev/null || true)" || v net-start "$NET" >/dev/null
     note "ok"
 }
 
@@ -153,7 +153,7 @@ pool() {
         v pool-build "$POOL" >/dev/null
     fi
     v pool-autostart "$POOL" >/dev/null
-    v pool-info "$POOL" | grep -Eq '^State: +running' || v pool-start "$POOL" >/dev/null
+    grep -Eq '^State: +running' <<<"$(v pool-info "$POOL" 2>/dev/null || true)" || v pool-start "$POOL" >/dev/null
     note "ok"
 }
 
@@ -311,9 +311,9 @@ provision() {   # machine
 shut_down() {   # machine
     local m t=0
     m=$(dom "$1")
-    v domstate "$m" | grep -q 'shut off' && return
+    grep -q 'shut off' <<<"$(v domstate "$m" 2>/dev/null || true)" && return
     v shutdown "$m" >/dev/null
-    while ! v domstate "$m" | grep -q 'shut off'; do
+    while ! grep -q 'shut off' <<<"$(v domstate "$m" 2>/dev/null || true)"; do
         t=$((t + 2))
         if [ "$t" -ge 120 ]; then v destroy "$m" >/dev/null; break; fi
         sleep 2
@@ -333,7 +333,7 @@ keep_clean() {   # machine: its disk as it is now is "clean"; it runs on a copy
 start() {   # machine
     local m
     m=$(dom "$1")
-    v domstate "$m" | grep -q running || v start "$m" >/dev/null
+    grep -q running <<<"$(v domstate "$m" 2>/dev/null || true)" || v start "$m" >/dev/null
 }
 
 remove_machines() {

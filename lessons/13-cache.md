@@ -11,6 +11,7 @@ backends send, so repeat requests never reach them. `/cacheable` answers
 with the time, and says it may be cached for 60 seconds.
 
 ```setup
+set -e
 firewall-cmd -q --permanent --add-service=http
 firewall-cmd -q --reload
 setsebool -P httpd_can_network_connect on

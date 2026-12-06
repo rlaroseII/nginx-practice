@@ -12,6 +12,7 @@ The pool `backend` (app1, app2, app3) is ready in
 for 60 seconds.
 
 ```setup
+set -e
 firewall-cmd -q --permanent --add-service=http
 firewall-cmd -q --reload
 setsebool -P httpd_can_network_connect on

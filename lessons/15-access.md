@@ -10,6 +10,7 @@ The pool `backend` is ready behind lb. Restrict who may reach what: by
 address, by method, by password, by path.
 
 ```setup
+set -e
 firewall-cmd -q --permanent --add-service=http
 firewall-cmd -q --reload
 setsebool -P httpd_can_network_connect on

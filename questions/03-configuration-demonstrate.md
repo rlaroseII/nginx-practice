@@ -13,6 +13,7 @@ and the pool `backend` (app1-3) in conf.d/lb.conf: proxy to it with
 `proxy_pass http://backend;`.
 
 ```setup
+set -e
 firewall-cmd -q --permanent --add-service=http
 firewall-cmd -q --reload
 setsebool -P httpd_can_network_connect on

@@ -10,6 +10,7 @@ Two sites on one address, told apart by the Host header, and a default
 for requests that name neither.
 
 ```setup
+set -e
 firewall-cmd -q --permanent --add-service=http
 firewall-cmd -q --reload
 for s in a b; do

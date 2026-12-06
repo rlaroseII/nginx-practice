@@ -11,6 +11,7 @@ shared by all workers, reuse connections to the backends, and copy live
 traffic to a test server.
 
 ```setup
+set -e
 firewall-cmd -q --permanent --add-service=http
 firewall-cmd -q --reload
 setsebool -P httpd_can_network_connect on

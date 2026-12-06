@@ -10,6 +10,7 @@ Three copies of the app (8081, 8082, 8083) behind one name: lb. NGINX
 sends each request to the next one in turn.
 
 ```setup
+set -e
 firewall-cmd -q --permanent --add-service=http
 firewall-cmd -q --reload
 setsebool -P httpd_can_network_connect on

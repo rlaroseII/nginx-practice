@@ -11,6 +11,7 @@ everything answers `prefix`, and the server adds the header `X-Site`. Add
 locations and predict which one answers.
 
 ```setup
+set -e
 firewall-cmd -q --permanent --add-service=http
 firewall-cmd -q --reload
 cat > /etc/nginx/conf.d/loc.conf <<'X'

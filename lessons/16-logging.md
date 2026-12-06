@@ -10,6 +10,7 @@ The pool `backend` is ready behind lb. Log what an operator of a load
 balancer needs: which backend answered, and how long it took.
 
 ```setup
+set -e
 firewall-cmd -q --permanent --add-service=http
 firewall-cmd -q --reload
 setsebool -P httpd_can_network_connect on

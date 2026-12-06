@@ -10,6 +10,7 @@ One front door for several APIs: lb routes each path to its service,
 answers unknown ones in JSON, asks for a key, and limits each key.
 
 ```setup
+set -e
 firewall-cmd -q --permanent --add-service=http
 firewall-cmd -q --reload
 setsebool -P httpd_can_network_connect on

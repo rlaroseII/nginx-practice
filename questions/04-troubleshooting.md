@@ -13,6 +13,7 @@ opens a shell; tasks are graded at the end). The lab CA for HTTPS is
 `/etc/pki/nginx/quiz-ca.crt`, its key in `private/`.
 
 ```setup
+set -e
 firewall-cmd -q --permanent --add-service=http
 firewall-cmd -q --reload
 setsebool -P httpd_can_network_connect on

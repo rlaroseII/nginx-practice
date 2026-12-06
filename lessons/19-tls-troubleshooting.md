@@ -11,6 +11,7 @@ own CA (`/etc/pki/nginx/lab-ca.crt`, its key in `private/`), and NGINX not
 running. Fix each so a client that trusts the lab CA accepts it.
 
 ```setup
+set -e
 firewall-cmd -q --permanent --add-service=https
 firewall-cmd -q --reload
 P=/etc/pki/nginx

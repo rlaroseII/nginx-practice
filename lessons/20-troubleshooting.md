@@ -10,6 +10,7 @@ lb starts this lesson broken: NGINX does not start. Find out why, fix it,
 then make a change without dropping anyone.
 
 ```setup
+set -e
 firewall-cmd -q --permanent --add-service=http
 firewall-cmd -q --reload
 mkdir -p /srv/maint

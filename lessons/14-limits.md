@@ -10,6 +10,7 @@ The pool `backend` is ready behind lb. Protect it: a cap on requests per
 second per client, on connections at once, and on download speed.
 
 ```setup
+set -e
 firewall-cmd -q --permanent --add-service=http
 firewall-cmd -q --reload
 setsebool -P httpd_can_network_connect on

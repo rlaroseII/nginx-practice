@@ -12,6 +12,7 @@ lb (`s` opens a shell there; the tasks are graded at the end). lb starts
 with NGINX running and the pool `backend` (app1-3) in conf.d/lb.conf.
 
 ```setup
+set -e
 firewall-cmd -q --permanent --add-service=http
 firewall-cmd -q --reload
 setsebool -P httpd_can_network_connect on

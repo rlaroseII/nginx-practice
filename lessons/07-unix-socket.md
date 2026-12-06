@@ -11,6 +11,7 @@ An application on lb itself listens on a Unix socket,
 uWSGI often run beside NGINX. Put it on the web.
 
 ```setup
+set -e
 firewall-cmd -q --permanent --add-service=http
 firewall-cmd -q --reload
 semanage permissive -a httpd_t

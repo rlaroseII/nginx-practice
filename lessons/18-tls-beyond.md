@@ -12,6 +12,7 @@ and check its certificate; pass TLS through untouched; then make lb ask
 clients for a certificate of their own.
 
 ```setup
+set -e
 firewall-cmd -q --permanent --add-service=http
 firewall-cmd -q --reload
 setsebool -P httpd_can_network_connect on
@@ -43,7 +44,8 @@ for i in $(seq 45); do
         curl -fs -o /dev/null http://app:8083/ && break
     sleep 2
 done
-firewall-cmd -q --permanent --add-service=https --add-port=8444/tcp --add-port=8445/tcp
+firewall-cmd -q --permanent --add-service=https
+firewall-cmd -q --permanent --add-port=8444/tcp --add-port=8445/tcp
 firewall-cmd -q --reload
 semanage permissive -a httpd_t
 mkdir -p /etc/pki/nginx/private

@@ -10,6 +10,7 @@ The pool `backend` is ready behind lb, over plain HTTP. Terminate TLS on
 lb: clients speak HTTPS to it, it speaks HTTP to the backends.
 
 ```setup
+set -e
 firewall-cmd -q --permanent --add-service=http
 firewall-cmd -q --reload
 setsebool -P httpd_can_network_connect on

@@ -10,6 +10,7 @@ lb is a load balancer already: the upstream `backend` (app1, app2, app3)
 in `/etc/nginx/conf.d/lb.conf`, round robin. Change how it chooses.
 
 ```setup
+set -e
 firewall-cmd -q --permanent --add-service=http
 firewall-cmd -q --reload
 setsebool -P httpd_can_network_connect on

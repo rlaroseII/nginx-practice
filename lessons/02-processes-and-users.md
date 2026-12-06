@@ -10,6 +10,7 @@ NGINX is running on lb. See who runs what, change the number of workers,
 and serve files the workers are allowed to read.
 
 ```setup
+set -e
 firewall-cmd -q --permanent --add-service=http
 firewall-cmd -q --reload
 systemctl enable -q --now nginx

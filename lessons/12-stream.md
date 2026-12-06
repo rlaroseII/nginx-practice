@@ -11,7 +11,9 @@ Load balance traffic that is not HTTP: app's TCP echo servers (9001,
 behind lb's port 7053.
 
 ```setup
-firewall-cmd -q --permanent --add-service=http --add-port=7000/tcp --add-port=7053/udp
+set -e
+firewall-cmd -q --permanent --add-service=http
+firewall-cmd -q --permanent --add-port=7000/tcp --add-port=7053/udp
 firewall-cmd -q --reload
 setsebool -P httpd_can_network_connect on
 semanage permissive -a httpd_t

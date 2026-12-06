@@ -10,6 +10,7 @@ Clients ask lb; lb asks app1 and passes the answer back. The backend
 never sees the client, unless NGINX tells it.
 
 ```setup
+set -e
 firewall-cmd -q --permanent --add-service=http
 firewall-cmd -q --reload
 systemctl enable -q --now nginx

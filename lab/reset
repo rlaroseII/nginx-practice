@@ -49,5 +49,12 @@ for m in "${machines[@]}"; do
         printf '.'
         sleep 5
     done
+    # ssh answers before the boot is over: wait for the rest (firewalld above
+    # all), or a lesson's setup can run before its services are up and its
+    # firewall-cmd lines fail unseen. "degraded" is over too.
+    ssh -F "$LAB_DIR/ssh_config" -o ConnectTimeout=5 -o BatchMode=yes "$m" \
+        'timeout 120 systemctl is-system-running --wait >/dev/null 2>&1;
+         for i in $(seq 60); do sudo -n firewall-cmd -q --state 2>/dev/null && exit 0; sleep 1; done' \
+        </dev/null >/dev/null 2>&1 || true
     echo " up"
 done

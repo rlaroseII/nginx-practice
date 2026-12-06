@@ -15,6 +15,9 @@ with NGINX running and the pool `backend` (app1-3) in conf.d/lb.conf.
 firewall-cmd -q --permanent --add-service=http
 firewall-cmd -q --reload
 setsebool -P httpd_can_network_connect on
+mkdir -p /var/cache/nginx
+semanage fcontext -a -t httpd_cache_t '/var/cache/nginx(/.*)?' 2>/dev/null || true
+restorecon -R /var/cache/nginx
 cat > /etc/nginx/conf.d/lb.conf <<'X'
 upstream backend {
     server app:8081;
@@ -356,6 +359,8 @@ nginx -t -q && systemctl reload nginx
 
 ```check host=app
 h=$(curl -s --max-time 5 -H 'Host: fwd.lab.example' http://lb/headers)
+r=$(for i in 1 2 3; do curl -s --max-time 5 -H 'Host: fwd.lab.example' http://lb/; done | sort -u)
+[ "$r" = 'served by app2' ] &&
 printf '%s\n' "$h" | grep -qi '^host: fwd.lab.example$' && printf '%s\n' "$h" | grep -qi '^x-real-ip: [0-9]'
 ```
 

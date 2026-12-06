@@ -14,6 +14,9 @@ with the time, and says it may be cached for 60 seconds.
 firewall-cmd -q --permanent --add-service=http
 firewall-cmd -q --reload
 setsebool -P httpd_can_network_connect on
+mkdir -p /var/cache/nginx
+semanage fcontext -a -t httpd_cache_t '/var/cache/nginx(/.*)?' 2>/dev/null || true
+restorecon -R /var/cache/nginx
 cat > /etc/nginx/conf.d/lb.conf <<'X'
 upstream backend {
     server app:8081;
@@ -41,6 +44,11 @@ for i in $(seq 45); do
 done
 ```
 
+> RHEL's nginx package does not make `/var/cache/nginx` (NGINX's own
+> packages do): here it has been made for you, labelled `httpd_cache_t`
+> so that SELinux lets the workers write there. NGINX makes the folder
+> named in `proxy_cache_path` itself, but not the ones above it.
+>
 > `proxy_cache_path` (in http) says where the cache lives on disk, its
 > shared memory zone of keys (`keys_zone=NAME:10m`, about 8000 keys per
 > MB), how big it may grow (`max_size`) and how long unused items stay

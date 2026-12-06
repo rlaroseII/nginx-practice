@@ -14,6 +14,9 @@ traffic to a test server.
 firewall-cmd -q --permanent --add-service=http
 firewall-cmd -q --reload
 setsebool -P httpd_can_network_connect on
+mkdir -p /var/cache/nginx
+semanage fcontext -a -t httpd_cache_t '/var/cache/nginx(/.*)?' 2>/dev/null || true
+restorecon -R /var/cache/nginx
 cat > /etc/nginx/conf.d/lb.conf <<'X'
 upstream backend {
     server app:8081;

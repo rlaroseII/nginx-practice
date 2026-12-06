@@ -42,7 +42,7 @@ server {
     }
 }
 X
-setsebool -P httpd_can_network_connect on
+setsebool httpd_can_network_connect on
 nginx -t -q && systemctl reload nginx
 ```
 

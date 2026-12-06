@@ -60,6 +60,10 @@ chmod 600 /etc/pki/nginx/private/lb.key
 ## Trust the lab's CA
 Fetch the lab CA's certificate from app (`curl http://app:8081/_admin/ca.pem`) to `/etc/pki/nginx/lab-ca.crt`. Then `curl --cacert /etc/pki/nginx/lab-ca.crt https://app.lab.example:8443/` on lb should work, without `-k`.
 
+```hint
+curl's `-o` saves the answer to a file. Then curl's `--cacert` uses it to check app's certificate.
+```
+
 ```check
 curl -s --max-time 5 --cacert /etc/pki/nginx/lab-ca.crt https://app.lab.example:8443/ | grep -qx 'served by app-tls'
 ```
@@ -76,6 +80,10 @@ Under `/secure/`, lb proxies to `https://app:8443`, checking app's certificate a
 > `proxy_ssl_name app.lab.example;` (the name to check, and send as SNI
 > with `proxy_ssl_server_name on;`). A wrong name or CA: 502, and the
 > error log says "upstream SSL certificate verify error".
+
+```hint
+proxy_pass to https://, and the `proxy_ssl_*` directives: one turns checking on, one names the CA file, one the name to expect.
+```
 
 ```check
 nginx -T 2>/dev/null | grep -Eq '^[[:space:]]*proxy_ssl_verify[[:space:]]+on;' &&
@@ -95,6 +103,10 @@ On TCP port 8444, pass TLS through to `app:8443` without decrypting it. From app
 > on one port: `ssl_preread on;` and a `map $ssl_preread_server_name
 > ...`. lb cannot see or change the requests: no headers, no caching, no
 > path routing.
+
+```hint
+A stream server can read the name the client asks for without decrypting (`ssl_preread on;`) and pass the bytes on with proxy_pass.
+```
 
 ```check host=app
 echo | timeout 5 openssl s_client -connect lb:8444 -servername app.lab.example 2>/dev/null |
@@ -121,6 +133,10 @@ Make a CA for clients (`/etc/pki/nginx/clients-ca.crt`, its key beside it in `pr
 > from) and `ssl_verify_client on;` (`optional` lets the request in and
 > sets `$ssl_client_verify`). No certificate: 400 "No required SSL
 > certificate was sent". Mutual TLS: each side proves itself.
+
+```hint
+Make the CA, then a key, a request and a certificate signed with it (`openssl x509 -req -CA ... -CAkey ...`). The server: `ssl_verify_client on;` and `ssl_client_certificate`.
+```
 
 ```check
 [ "$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 https://127.0.0.1:8445/)" = 400 ] &&

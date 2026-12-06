@@ -51,6 +51,10 @@ Give the upstream a shared memory zone: `zone backend 64k;`.
 > reason is behind keys_zone (cache), limit_req_zone and limit_conn_zone:
 > state that must be the same for every worker lives in a zone.
 
+```hint
+`zone NAME SIZE;` inside the upstream lets every worker share its state.
+```
+
 ```check
 nginx -T 2>/dev/null | grep -Eq '^[[:space:]]*zone[[:space:]]+backend[[:space:]]+[0-9]+[kKmM];'
 ```
@@ -66,6 +70,10 @@ Keep up to 8 idle connections to the backends open for reuse. The backends' `/he
 > `keepalive 8;` in the upstream is only half of it: NGINX speaks HTTP/1.0
 > to backends and closes each connection unless the location also has
 > `proxy_http_version 1.1;` and `proxy_set_header Connection "";`.
+
+```hint
+`keepalive N;` in the upstream, and two things in the location: HTTP/1.1 to the backend and an empty Connection header.
+```
 
 ```check host=app
 p=$(for i in 1 2 3 4; do curl -s --max-time 5 http://lb/headers | grep '^peer:'; done)
@@ -93,6 +101,10 @@ Send a copy of every request to `app:8085` (the mirror), whose answers are throw
 > the request comes, which needs a `resolver`, unless the name is an
 > upstream group. Make `upstream mirror { server app:8085; }` and
 > `proxy_pass http://mirror$request_uri;`.
+
+```hint
+`mirror URI;` in the location sends a copy to another (internal) location, which proxies to the mirror.
+```
 
 ```check host=app
 a=$(curl -s --max-time 5 http://app:8085/_admin/count)

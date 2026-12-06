@@ -32,6 +32,10 @@ systemctl enable -q --now nginx
 ## Two sites
 Serve `/srv/a` as `a.lab.example` and `/srv/b` as `b.lab.example`, each in its own file in `conf.d`.
 
+```hint
+Two server blocks with different `server_name`s and `root`s, each in its own .conf file in conf.d.
+```
+
 ```check host=app
 curl -s --max-time 5 -H 'Host: a.lab.example' http://lb/ | grep -qx 'site a' &&
 curl -s --max-time 5 -H 'Host: b.lab.example' http://lb/ | grep -qx 'site b'
@@ -52,6 +56,10 @@ A request for any other name (or for lb's address) should get `404` with the tex
 > RHEL already has a server with `server_name _` (the welcome page), but
 > not marked default: yours, marked, takes the unknown names.
 
+```hint
+One server per port is the default: the first, unless one says `default_server` on its `listen` line. `server_name _;` matches nothing on purpose.
+```
+
 ```check host=app
 r=$(curl -s --max-time 5 -w ' %{http_code}' -H 'Host: nobody.lab.example' http://lb/)
 [ "$r" = 'no such site
@@ -71,6 +79,10 @@ nginx -t -q && systemctl reload nginx
 
 ## Names with a wildcard
 Make `*.b.lab.example` (any name ending in `.b.lab.example`) serve site b too.
+
+```hint
+A `server_name` takes several names, and a * at the start of one.
+```
 
 ```check host=app
 curl -s --max-time 5 -H 'Host: www.b.lab.example' http://lb/ | grep -qx 'site b'

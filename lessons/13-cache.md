@@ -53,6 +53,10 @@ done
 ## Cache it
 Make a cache in `/var/cache/nginx/lab` with the zone `lab` (10 MB of keys, at most 100 MB on disk). Use it for everything under `/`, and add the header `X-Cache-Status: $upstream_cache_status`. Two requests for `/cacheable` should get the same answer, the second a `HIT`.
 
+```hint
+`proxy_cache_path` (in http) makes the cache and its keys zone; `proxy_cache NAME;` in a location uses it. `$upstream_cache_status` says HIT or MISS.
+```
+
 ```check host=app
 a=$(curl -s --max-time 5 http://lb/cacheable)
 h=$(curl -s -D - --max-time 5 http://lb/cacheable)
@@ -67,6 +71,10 @@ nginx -t -q && systemctl reload nginx
 
 ## A default lifetime
 Responses that say nothing about caching (like `/`) should be cached for 10 seconds when they are 200s. Two requests for `/` within 10 seconds: the second a `HIT`.
+
+```hint
+`proxy_cache_valid` gives a lifetime by status code, for answers that do not say themselves.
+```
 
 ```check host=app
 curl -s -o /dev/null --max-time 5 http://lb/
@@ -84,6 +92,10 @@ Requests under `/api/` must always reach a backend: never served from the cache,
 > A location without proxy_cache does it; inside a cached location,
 > `proxy_cache_bypass` (do not answer from the cache) and
 > `proxy_no_cache` (do not store) take conditions.
+
+```hint
+Either a location for `/api/` without `proxy_cache`, or the two directives that skip the cache (`proxy_cache_bypass`, `proxy_no_cache`).
+```
 
 ```check host=app
 for i in 1 2 3; do curl -s -D - -o /dev/null --max-time 5 http://lb/api/x; done | grep -qi '^X-Cache-Status: HIT' && exit 1

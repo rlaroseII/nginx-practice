@@ -50,6 +50,10 @@ done
 ## Not from app
 Under `/admin/`, refuse app's address (`192.168.160.20`) with 403; everyone else may in. (`getent hosts app` shows the address.)
 
+```hint
+`allow` and `deny` are read in order and the first that matches wins.
+```
+
 ```check host=app
 [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://lb/admin/)" = 403 ] &&
 [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://lb/)" = 200 ]
@@ -63,6 +67,10 @@ nginx -t -q && systemctl reload nginx
 
 ## Read only
 Under `/api/`, allow only GET (and HEAD); any other method gets 403.
+
+```hint
+`limit_except METHOD { ... }`: the rules inside apply to every other method. Allowing GET allows HEAD.
+```
 
 ```check host=app
 [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST -d x=1 http://lb/api/x)" = 403 ] &&
@@ -80,6 +88,10 @@ Under `/private/`, ask for a user name and password: the user `ops`, password `P
 > The workers read the password file, so it must be readable by the
 > nginx user (group), and not by everyone.
 
+```hint
+`htpasswd` (httpd-tools) makes the file. `auth_basic` (a realm) and `auth_basic_user_file` in the location. The worker reads the file: group nginx.
+```
+
 ```check host=app
 [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://lb/private/)" = 401 ] &&
 [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -u ops:Practice-2026 http://lb/private/)" = 200 ] &&
@@ -96,6 +108,10 @@ nginx -t -q && systemctl reload nginx
 
 ## No hidden files
 Any path with a part starting with a dot (`/.git/config`, `/a/.env`) gets 403, from anyone.
+
+```hint
+A regex location that matches a slash followed by a dot, anywhere in the URI, with `deny all;`.
+```
 
 ```check host=app
 [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://lb/.git/config)" = 403 ] &&

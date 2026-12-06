@@ -72,6 +72,10 @@ systemctl enable -q --now nginx
 ## Proxy to the socket
 `sock.lab.example` passes every request to the socket: `proxy_pass http://unix:/run/lab-sock/app.sock;` (the colon after the path, if you add a URI, ends the path). From app it should say `served over a socket`.
 
+```hint
+The step gives the form. If it fails, the error log says whether it is the path, the permissions, or SELinux.
+```
+
 ```check host=app
 curl -s --max-time 5 -H 'Host: sock.lab.example' http://lb/x | grep -qx 'served over a socket, for /x'
 ```
@@ -91,6 +95,10 @@ nginx -t -q && systemctl reload nginx
 
 ## As an upstream
 Make it an upstream `sockapp` with `server unix:/run/lab-sock/app.sock;`, and proxy to that (an upstream can mix sockets and addresses).
+
+```hint
+An `upstream` takes `server unix:PATH;` like an address; proxy_pass then names the upstream.
+```
 
 ```check
 nginx -T 2>/dev/null | grep -Eq '^[[:space:]]*server[[:space:]]+unix:/run/lab-sock/app\.sock;' &&

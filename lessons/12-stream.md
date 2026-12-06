@@ -33,6 +33,10 @@ systemctl enable -q --now nginx
 ## TCP
 On port 7000, balance TCP connections across `app:9001` and `app:9002`. Four connections from app should reach both.
 
+```hint
+TCP balancing is a `stream {}` block, at the top level, not in http. On RHEL its module is a package (nginx-mod-stream); a file in stream.d needs an include in nginx.conf.
+```
+
 ```check host=app
 r=$(for i in 1 2 3 4; do
     timeout 5 bash -c 'exec 3<>/dev/tcp/lb/7000; echo ping >&3; read -r line <&3; echo "$line"' 2>/dev/null
@@ -61,6 +65,10 @@ On UDP port 7053, balance across `app:5301` and `app:5302`, expecting one answer
 
 > `listen 7053 udp;`, and `proxy_responses 1;` so NGINX stops waiting
 > after one datagram comes back (DNS is the usual case).
+
+```hint
+`listen PORT udp;`, and tell NGINX how many answers to expect for each request (`proxy_responses`).
+```
 
 ```check host=app
 python3 - <<'X'

@@ -30,6 +30,10 @@ Set `worker_processes` to 2, and reload. `ps` should show two worker processes.
 > worker handles many connections at once (`worker_connections` in
 > `events {}`): NGINX does not need a process per connection.
 
+```hint
+`worker_processes` is in nginx.conf's main context. `ps -C nginx -o user,pid,cmd` shows the master and its workers.
+```
+
 ```check
 [ "$(ps --ppid "$(cat /run/nginx.pid)" -o cmd= | grep -c 'worker process')" = 2 ]
 ```
@@ -46,6 +50,10 @@ Serve `/srv/site` for `site.lab.example`: its `index.html` says `site works`. Fi
 > httpd_sys_content_t (/usr/share/nginx/html, /var/www). A folder made in
 > /srv gets var_t: the permissions say yes, SELinux says no, and the
 > client gets 403. `ls -Z`, then `ausearch -m AVC -ts recent`.
+
+```hint
+Three things must allow it: a `root` for the server, the worker's user reaching the files (modes), and the SELinux type for web content (`ls -Z`; a rule, then restorecon).
+```
 
 ```check host=app
 curl -s --max-time 5 -H 'Host: site.lab.example' http://lb/ | grep -qx 'site works'
@@ -74,6 +82,10 @@ Make `/srv/site/secret.html` (any text) readable by root only (600). From app it
 
 > `tail /var/log/nginx/error.log`: "Permission denied" with the path. The
 > worker, not root, opens the file.
+
+```hint
+chmod takes the mode in octal; the worker runs as nginx, not root. The error log says permission denied.
+```
 
 ```check host=app
 [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -H 'Host: site.lab.example' http://lb/secret.html)" = 403 ]

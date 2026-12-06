@@ -40,6 +40,10 @@ systemctl restart nginx 2>/dev/null || true
 ## It does not start
 Make the configuration valid: `nginx -t` should pass.
 
+```hint
+`nginx -t` names the file and the line; the mistake may be on the line before.
+```
+
 ```check
 nginx -t -q 2>/dev/null
 ```
@@ -54,6 +58,10 @@ Get NGINX running, serving the maintenance page on port 8090 to app.
 > nginx -t passing does not mean it can start: binding port 8090 is
 > refused by SELinux (only ports labelled http_port_t), and the firewall
 > must let 8090 in. `semanage port -l | grep http_port_t`.
+
+```hint
+Three things can stop it: SELinux's port labels (`semanage port -l`), the firewall, and the service itself (`systemctl status`, the error log).
+```
 
 ```check host=app
 curl -s --max-time 5 http://lb:8090/ | grep -qx 'down for maintenance'
@@ -75,6 +83,10 @@ Change the page to say `back soon`, and apply it with a reload, not a restart: t
 > drops every connection. `nginx -s quit` stops gracefully, `nginx -s
 > stop` at once (TERM). `kill -USR1` reopens the log files (after
 > rotating them).
+
+```hint
+A reload keeps the master and starts new workers; a restart starts a new master. Note the master's pid first (`/run/nginx.pid`).
+```
 
 ```check
 pid=$(cat /run/nginx.pid) &&

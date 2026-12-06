@@ -37,6 +37,10 @@ systemctl reload nginx
 ## An exact match
 `/status` (exactly) answers `exact`.
 
+```hint
+Location modifiers: `=` exact, `^~` prefix that stops the search, `~` and `~*` regular expressions, none for a plain prefix.
+```
+
 ```check host=app
 [ "$(curl -s --max-time 5 -H 'Host: loc.lab.example' http://lb/status)" = exact ] &&
 [ "$(curl -s --max-time 5 -H 'Host: loc.lab.example' http://lb/status/x)" = prefix ]
@@ -49,6 +53,10 @@ nginx -t -q && systemctl reload nginx
 
 ## A regular expression
 Any URI ending in `.css` answers `regex`, and any ending in `.php` gets 403.
+
+```hint
+A `~` location takes a regular expression; anchor it at the end of the URI. The dot needs a backslash.
+```
 
 ```check host=app
 [ "$(curl -s --max-time 5 -H 'Host: loc.lab.example' http://lb/a/b.css)" = regex ] &&
@@ -66,6 +74,10 @@ Everything under `/static/` answers `static`, even `/static/site.css`.
 > A plain `location /static/` would lose to the `.css` regex. `^~` stops
 > the regex search when this prefix is the longest match.
 
+```hint
+A matching regex beats a plain prefix, unless the prefix has the modifier that stops the search.
+```
+
 ```check host=app
 [ "$(curl -s --max-time 5 -H 'Host: loc.lab.example' http://lb/static/site.css)" = static ] &&
 [ "$(curl -s --max-time 5 -H 'Host: loc.lab.example' http://lb/other/site.css)" = regex ]
@@ -82,6 +94,10 @@ Under `/api/`, answer `api` and add the header `X-Api: yes`, and keep sending `X
 > Add `add_header X-Api yes;` in the location alone, and `X-Site` stops:
 > a location with any add_header of its own inherits none from the
 > server. Say both in the location (or none there).
+
+```hint
+add_header is inherited only by a location that has no add_header of its own: the location must repeat the server's.
+```
 
 ```check host=app
 h=$(curl -s -D - -o /dev/null --max-time 5 -H 'Host: loc.lab.example' http://lb/api/x)

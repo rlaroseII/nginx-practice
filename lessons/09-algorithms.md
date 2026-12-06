@@ -51,6 +51,10 @@ done
 ## Weights
 Give app1 three times the share of app2 and app3 (weight 3, 1 and 1). Ten requests: six to app1.
 
+```hint
+A server's parameter for its share; the others default to 1.
+```
+
 ```check host=app
 r=$(for i in $(seq 10); do curl -s --max-time 5 http://lb/; done | sort | uniq -c | awk '{ print $1 " " $NF }' | tr '\n' ' ')
 [ "$r" = '6 app1 2 app2 2 app3 ' ]
@@ -66,6 +70,10 @@ Switch the pool to least connections (keep the weights). Every request should st
 
 > With least_conn a slow server collects fewer new requests: it holds its
 > connections longer. Round robin would keep sending it its share.
+
+```hint
+The method goes first in the upstream block, as its own directive.
+```
 
 ```check
 nginx -T 2>/dev/null | grep -Eq '^[[:space:]]*least_conn;' &&
@@ -84,6 +92,10 @@ Make each client always reach the same server, by its address. Ten requests from
 > share an address (one office behind NAT lands on one server), and
 > moves clients when the pool changes (mark a server `down` instead).
 
+```hint
+The method that hashes the client's address (its first three octets for IPv4). It replaces the one before.
+```
+
 ```check host=app
 nginx_ok=$(for i in $(seq 10); do curl -s --max-time 5 http://lb/; done | sort -u)
 [ "$(printf '%s\n' "$nginx_ok" | wc -l)" = 1 ] && printf '%s' "$nginx_ok" | grep -q '^served by app'
@@ -97,6 +109,10 @@ nginx -t -q && systemctl reload nginx
 
 ## The same page, the same server
 Instead of the client's address, choose by the request's URI, consistently (`hash $request_uri consistent`). `/a` should always reach one server.
+
+```hint
+`hash KEY` takes any variable, and one word that keeps keys in place when servers change.
+```
 
 ```check host=app
 a=$(for i in $(seq 6); do curl -s --max-time 5 http://lb/a; done | sort -u | wc -l)

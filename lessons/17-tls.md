@@ -58,6 +58,10 @@ Make a 2048-bit RSA key `/etc/pki/nginx/private/lb.key` and a self-signed certif
 > subjectAltName=DNS:lb.lab.example,DNS:lb`. The master (root) reads the
 > key at start, so 600 is enough. Anyone with the key can pose as lb.
 
+```hint
+`openssl req -x509 -newkey rsa:2048 -nodes` makes both at once; `-subj` gives the CN and `-addext subjectAltName=` the names. chmod the key.
+```
+
 ```check
 k=/etc/pki/nginx/private/lb.key c=/etc/pki/nginx/lb.crt
 [ "$(stat -c '%U %a' "$k")" = 'root 600' ] &&
@@ -76,6 +80,10 @@ chmod 600 /etc/pki/nginx/private/lb.key
 
 ## HTTPS
 Make lb's server also listen on 443 with TLS, using that key and certificate. From app, `curl -k https://lb/` should reach the pool.
+
+```hint
+A second `listen` (443, with `ssl`) in the same server, and the two directives naming the certificate and the key. The firewall's https too.
+```
 
 ```check host=app
 curl -sk --max-time 5 https://lb/ | grep -q '^served by app'
@@ -96,6 +104,10 @@ Allow only TLS 1.2 and 1.3 on it.
 > program. Set ssl_protocols anyway: the exam asks about NGINX, and a
 > policy can be changed under you.
 
+```hint
+One directive lists the protocols to allow.
+```
+
 ```check
 nginx -T 2>/dev/null | grep -Eq '^[[:space:]]*ssl_protocols[[:space:]]+TLSv1\.2[[:space:]]+TLSv1\.3;' &&
 echo | timeout 5 openssl s_client -connect 127.0.0.1:443 -tls1_2 2>/dev/null | grep -q 'BEGIN CERTIFICATE' &&
@@ -112,6 +124,10 @@ Plain HTTP requests for lb should get a permanent redirect (301) to the same URI
 
 > A server of its own on port 80: `return 301 https://$host$request_uri;`,
 > and the TLS server on 443 only.
+
+```hint
+A server for port 80 alone whose only job is `return 301` to https, with the variables for the host and the full URI.
+```
 
 ```check host=app
 [ "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 5 http://lb/x?y=1)" = '301 https://lb/x?y=1' ] &&

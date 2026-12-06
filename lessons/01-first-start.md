@@ -23,6 +23,10 @@ reach it, and find your way around its configuration.
 ## Running, and at boot
 Start NGINX, and make it start at boot.
 
+```hint
+One systemctl command starts a service and enables it at boot.
+```
+
 ```check
 systemctl is-active -q nginx && systemctl is-enabled -q nginx
 ```
@@ -33,6 +37,10 @@ systemctl enable --now nginx
 
 ## Through the firewall
 From app, `curl http://lb/` should get the welcome page. Let http through lb's firewall, now and permanently.
+
+```hint
+firewalld knows http as a service; change the permanent rules and the ones in force (or reload after).
+```
 
 ```check host=app
 [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://lb/)" = 200 ]
@@ -67,6 +75,10 @@ Make `/etc/nginx/conf.d/hello.conf`: a server for `hello.lab.example` on port 80
 > the configuration again and start new workers; the old ones finish what
 > they are doing first. A configuration that fails `nginx -t` is not
 > loaded: the old one keeps running.
+
+```hint
+A `server {}` block needs `listen` and `server_name`; `return` answers with a code and a text. `nginx -t` names the file and line of a mistake.
+```
 
 ```check host=app
 curl -s --max-time 5 -H 'Host: hello.lab.example' http://lb/ | grep -qx 'hello from nginx'

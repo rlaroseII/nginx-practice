@@ -23,6 +23,10 @@ systemctl enable -q --now nginx
 > the web server (httpd_t) connect out to any port by default. The
 > boolean `httpd_can_network_connect` allows it: `setsebool -P` so it lasts.
 
+```hint
+`proxy_pass` in a location. If you get 502, read the error log: on RHEL, SELinux stops NGINX from connecting out until a boolean is on.
+```
+
 ```check host=app
 curl -s --max-time 5 -H 'Host: proxy.lab.example' http://lb/ | grep -qx 'served by app1'
 ```
@@ -44,6 +48,10 @@ nginx -t -q && systemctl reload nginx
 ## For good
 Make sure the SELinux change lasts after a reboot (`-P`).
 
+```hint
+setsebool changes a boolean until the next boot unless given one option. `semanage boolean -l -C` lists the lasting changes.
+```
+
 ```check
 semanage boolean -l -C | grep -q '^httpd_can_network_connect ' &&
 getsebool httpd_can_network_connect | grep -q -- '--> on$'
@@ -60,6 +68,10 @@ App1's `/headers` shows what it receives. Make NGINX pass the client's Host (`$h
 > lb's address as the client. `proxy_set_header` changes the request NGINX
 > sends to the backend; `$proxy_add_x_forwarded_for` adds the client to
 > whatever X-Forwarded-For it already carried.
+
+```hint
+`proxy_set_header NAME VALUE;` in the location. NGINX has variables for the client's Host, its address, and the forwarded-for chain with it added.
+```
 
 ```check host=app
 h=$(curl -s --max-time 5 -H 'Host: proxy.lab.example' http://lb/headers)
@@ -78,6 +90,10 @@ Add the response header `X-Upstream`, with the address and port of the backend t
 
 > `add_header` changes the response to the client; `proxy_set_header`
 > the request to the backend. Mixing them up is a classic exam question.
+
+```hint
+`add_header` sets a response header; one variable holds the address of the backend that answered.
+```
 
 ```check host=app
 curl -s -D - -o /dev/null --max-time 5 -H 'Host: proxy.lab.example' http://lb/ | grep -qiE '^X-Upstream: [0-9.]+:8081'

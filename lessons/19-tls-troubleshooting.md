@@ -60,6 +60,10 @@ systemctl restart nginx 2>/dev/null || true
 > x509 -req -in secure.csr -CA lab-ca.crt -CAkey private/lab-ca.key
 > -copy_extensions copy -days 365 -out secure.crt`.
 
+```hint
+`openssl x509 -noout -pubkey` and `openssl pkey -pubout` show whether a key and a certificate belong together. A new request from the current key, signed by the CA.
+```
+
 ```check
 curl -s --max-time 5 --cacert /etc/pki/nginx/lab-ca.crt --resolve secure.lab.example:443:127.0.0.1 https://secure.lab.example/ | grep -qx 'secure ok'
 ```
@@ -76,6 +80,10 @@ systemctl restart nginx
 ## Expired
 `old.lab.example`'s certificate ran out years ago. Give it a new one from the lab CA, and reload.
 
+```hint
+`openssl x509 -noout -dates` shows it. A new request from its key, signed by the CA with new dates.
+```
+
 ```check
 curl -s --max-time 5 --cacert /etc/pki/nginx/lab-ca.crt --resolve old.lab.example:443:127.0.0.1 https://old.lab.example/ | grep -qx 'old ok'
 ```
@@ -91,6 +99,10 @@ systemctl reload nginx
 
 ## The wrong name
 `named.lab.example` serves a certificate for another name. Fix it, and reload.
+
+```hint
+`openssl x509 -noout -subject -ext subjectAltName` shows the name it has. Clients check subjectAltName, not only the CN.
+```
 
 ```check
 curl -s --max-time 5 --cacert /etc/pki/nginx/lab-ca.crt --resolve named.lab.example:443:127.0.0.1 https://named.lab.example/ | grep -qx 'named ok'

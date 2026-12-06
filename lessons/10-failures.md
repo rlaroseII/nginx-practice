@@ -52,6 +52,10 @@ done
 ## Fail faster, forgive slower
 For each server in the pool: unavailable after 2 failures within 30 seconds (`max_fails=2 fail_timeout=30s`).
 
+```hint
+Two server parameters: how many failures, and the window (which is also how long it is then left out).
+```
+
 ```check
 [ "$(nginx -T 2>/dev/null | grep -Ec 'server app:808[123].*max_fails=2.*fail_timeout=30s')" = 3 ]
 ```
@@ -70,6 +74,10 @@ Take app2 down for 60 seconds (`curl 'http://app:8082/_admin/down?s=60'` on lb),
 ## A backup
 Add `app:8084` (app4) to the pool as a `backup`: it gets traffic only when all the others are unavailable. With all three up, nothing goes to app4.
 
+```hint
+One server parameter makes a server wait until all the others are unavailable. It cannot be used with hash methods.
+```
+
 ```check
 nginx -T 2>/dev/null | grep -Eq '^[[:space:]]*server[[:space:]]+app:8084[[:space:]]+backup;' || exit 1
 r=$(for i in $(seq 9); do curl -s --max-time 5 -H 'Host: lb' http://127.0.0.1/; done)
@@ -83,6 +91,10 @@ nginx -t -q && systemctl reload nginx
 
 ## All of them down
 Take app1, app2 and app3 down for 60 seconds (three `curl`s on lb, to 8081, 8082, 8083). Requests should then be answered by app4.
+
+```hint
+The backends' `/_admin/down?s=N` stops one for N seconds. curl each of the three ports from lb.
+```
 
 ```check host=app
 curl -s --max-time 10 http://lb/ | grep -qx 'served by app4'

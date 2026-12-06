@@ -50,6 +50,10 @@ done
 ## Which backend, how fast
 Define the log format `lb`: `$remote_addr $status $request_time $upstream_addr $upstream_response_time "$request"`, and log lb's server with it to `/var/log/nginx/lb-access.log`.
 
+```hint
+`log_format NAME '...';` goes in http; `access_log PATH NAME;` in the server uses it.
+```
+
 ```check
 curl -s -o /dev/null --max-time 5 -H 'Host: lb' http://127.0.0.1/
 sleep 0.5
@@ -64,6 +68,10 @@ nginx -t -q && systemctl reload nginx
 
 ## Its own error log
 Give lb's server its own error log, `/var/log/nginx/lb-error.log`, at level `warn`.
+
+```hint
+`error_log PATH LEVEL;` works in a server block too.
+```
 
 ```check
 nginx -T 2>/dev/null | grep -Eq '^[[:space:]]*error_log[[:space:]]+/var/log/nginx/lb-error\.log[[:space:]]+warn;' &&

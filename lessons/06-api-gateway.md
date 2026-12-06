@@ -26,6 +26,10 @@ systemctl enable -q --now nginx
 ## Routes
 For `api.lab.example`: `/api/v1/orders/` goes to `app:8081`, `/api/v1/users/` to `app:8082`, and `/api/v2/` to an upstream `api_v2` of `app:8083` and `app:8084`. The backends' `/api/...` answer JSON naming the app and the path.
 
+```hint
+A location per route, each with its own `proxy_pass`; the third proxies to an `upstream` block. With no URI in proxy_pass, the path passes as it is.
+```
+
 ```check host=app
 o=$(curl -s --max-time 5 -H 'Host: api.lab.example' http://lb/api/v1/orders/7)
 u=$(curl -s --max-time 5 -H 'Host: api.lab.example' http://lb/api/v1/users/3)
@@ -65,6 +69,10 @@ Any other path under `/api/` gets `404` with the body `{"error":"no such API"}` 
 > `default_type application/json;` sets the type of what `return`
 > sends. Single quotes around the body keep the double quotes in it.
 
+```hint
+A location for the rest of `/api/` that returns 404 itself; `default_type` sets the Content-Type of what `return` sends.
+```
+
 ```check host=app
 r=$(curl -s -D /tmp/h.$$ --max-time 5 -H 'Host: api.lab.example' -w ' %{http_code}' http://lb/api/v9/x)
 t=$(grep -i '^content-type:' /tmp/h.$$ | tr -d '\r')
@@ -88,6 +96,10 @@ Every request to `api.lab.example` needs the header `X-API-Key`: none gets `401`
 > `if` with only `return` inside is safe; other uses of `if` in a
 > location have surprises ("if is evil").
 
+```hint
+A `map` (in http) turns the key header ($http_x_api_key) into a client name, or empty. In the server, `if` on that variable can return 401 or 403.
+```
+
 ```check host=app
 c() { curl -s -o /dev/null -w '%{http_code}' --max-time 5 -H 'Host: api.lab.example' "$@" http://lb/api/v1/orders/1; }
 [ "$(c)" = 401 ] && [ "$(c -H 'X-API-Key: nope')" = 403 ] &&
@@ -106,6 +118,10 @@ Each key may make 2 requests a second (a burst of 2, `nodelay`), refused with `4
 > The zone's key is `$api_client`: one bucket per client name. An empty
 > key is not counted at all, which is fine here: those requests are
 > refused earlier.
+
+```hint
+`limit_req_zone` keys its counters on any variable: use the one your map made, so each key has its own share.
+```
 
 ```check host=app
 c() { curl -s -o /dev/null -w '%{http_code}\n' --max-time 5 -H 'Host: api.lab.example' -H "X-API-Key: $1" http://lb/api/v1/orders/1; }

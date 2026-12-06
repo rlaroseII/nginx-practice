@@ -26,6 +26,10 @@ systemctl enable -q --now nginx
 ## The pool
 Make the upstream `backend` with `app:8081`, `app:8082` and `app:8083`, and a server for `lb` and `lb.lab.example` that proxies to it. Nine requests from app should reach all three.
 
+```hint
+An `upstream NAME {}` block (in http) lists servers; `proxy_pass http://NAME;` uses it. Round robin is the default.
+```
+
 ```check host=app
 r=$(for i in $(seq 9); do curl -s --max-time 5 http://lb/; done | sort | uniq -c | awk '{ print $1 }' | tr '\n' ' ')
 [ "$r" = '3 3 3 ' ]
@@ -59,6 +63,10 @@ Take app3 out of the pool without deleting its line: mark it `down`. Requests go
 > hash's mapping for the others stable) while sending it nothing. Remove
 > the line and the mapping changes.
 
+```hint
+A server line takes parameters after the address; one marks it unavailable without removing it.
+```
+
 ```check host=app
 r=$(for i in $(seq 8); do curl -s --max-time 5 http://lb/; done | sort | uniq -c | awk '{ print $1 " " $NF }' | tr '\n' ' ')
 [ "$r" = '4 app1 4 app2 ' ]
@@ -71,6 +79,10 @@ nginx -t -q && systemctl reload nginx
 
 ## Back in
 Put app3 back in the pool, and reload.
+
+```hint
+Take the parameter off again, `nginx -t`, reload.
+```
 
 ```check host=app
 r=$(for i in $(seq 6); do curl -s --max-time 5 http://lb/; done | sort -u | wc -l)

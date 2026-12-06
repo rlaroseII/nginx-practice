@@ -53,6 +53,10 @@ head -c 200000 /dev/urandom > /usr/share/nginx/html/big.bin
 ## Requests per second
 Under `/api/`, allow each client 1 request per second with a burst of 3 (`nodelay`), and refuse the rest with `429`. Ten quick requests from app: some 200, the rest 429.
 
+```hint
+`limit_req_zone` (in http: a key, a zone, a rate) and `limit_req` in the location (zone, burst, nodelay). Another directive sets the refusal's status.
+```
+
 ```check host=app
 r=$(for i in $(seq 10); do curl -s -o /dev/null -w '%{http_code}\n' --max-time 5 http://lb/api/x; done | sort | uniq -c | awk '{ print $2 }' | tr '\n' ' ')
 [ "$r" = '200 429 ' ]
@@ -66,6 +70,10 @@ nginx -t -q && systemctl reload nginx
 
 ## One at a time
 Under `/slow`, allow each client one request in progress at a time, and refuse others with `429`. Two at once from app: one 200, one 429.
+
+```hint
+Connections, not requests: `limit_conn_zone` and `limit_conn`, with the same kind of status directive.
+```
 
 ```check host=app
 a=$(mktemp); b=$(mktemp)
@@ -90,6 +98,10 @@ nginx -t -q && systemctl reload nginx
 > `location = /big.bin { root /usr/share/nginx/html; limit_rate 50k; }`.
 > limit_rate is per connection; `limit_rate_after 100k` would send the
 > first 100 KB at full speed.
+
+```hint
+`limit_rate` caps bytes per second per connection; give the file a location of its own, served from lb's root.
+```
 
 ```check host=app
 t=$(curl -s -o /dev/null -w '%{time_total}' --max-time 20 http://lb/big.bin)

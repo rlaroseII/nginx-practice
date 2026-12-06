@@ -77,6 +77,7 @@ The step gives the form. If it fails, the error log says whether it is the path,
 ```
 
 ```check host=app
+# why: sock.lab.example does not get the answer from the socket
 curl -s --max-time 5 -H 'Host: sock.lab.example' http://lb/x | grep -qx 'served over a socket, for /x'
 ```
 
@@ -101,6 +102,7 @@ An `upstream` takes `server unix:PATH;` like an address; proxy_pass then names t
 ```
 
 ```check
+# why: there is no upstream sockapp with the socket, proxied to and answering
 nginx -T 2>/dev/null | grep -Eq '^[[:space:]]*server[[:space:]]+unix:/run/lab-sock/app\.sock;' &&
 nginx -T 2>/dev/null | grep -Eq 'proxy_pass[[:space:]]+http://sockapp;' &&
 curl -s --max-time 5 -H 'Host: sock.lab.example' http://127.0.0.1/y | grep -qx 'served over a socket, for /y'

@@ -56,6 +56,7 @@ A server's parameter for its share; the others default to 1.
 ```
 
 ```check host=app
+# why: ten requests did not go 6, 2 and 2 to app1, app2 and app3
 r=$(for i in $(seq 10); do curl -s --max-time 5 http://lb/; done | sort | uniq -c | awk '{ print $1 " " $NF }' | tr '\n' ' ')
 [ "$r" = '6 app1 2 app2 2 app3 ' ]
 ```
@@ -76,6 +77,7 @@ The method goes first in the upstream block, as its own directive.
 ```
 
 ```check
+# why: the pool does not use least_conn, or lb does not answer
 nginx -T 2>/dev/null | grep -Eq '^[[:space:]]*least_conn;' &&
 [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -H 'Host: lb' http://127.0.0.1/)" = 200 ]
 ```
@@ -97,6 +99,7 @@ The method that hashes the client's address (its first three octets for IPv4). I
 ```
 
 ```check host=app
+# why: ten requests from app did not all reach the same app
 nginx_ok=$(for i in $(seq 10); do curl -s --max-time 5 http://lb/; done | sort -u)
 [ "$(printf '%s\n' "$nginx_ok" | wc -l)" = 1 ] && printf '%s' "$nginx_ok" | grep -q '^served by app'
 ```
@@ -115,6 +118,7 @@ Instead of the client's address, choose by the request's URI, consistently (`has
 ```
 
 ```check host=app
+# why: /a does not always reach one app, or different pages do not spread
 a=$(for i in $(seq 6); do curl -s --max-time 5 http://lb/a; done | sort -u | wc -l)
 spread=$(for i in $(seq 30); do curl -s --max-time 5 "http://lb/p$i"; done | sort -u | wc -l)
 [ "$a" = 1 ] && [ "$spread" -ge 2 ]

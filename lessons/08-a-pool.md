@@ -31,6 +31,7 @@ An `upstream NAME {}` block (in http) lists servers; `proxy_pass http://NAME;` u
 ```
 
 ```check host=app
+# why: nine requests to lb did not reach app1, app2 and app3 three times each
 r=$(for i in $(seq 9); do curl -s --max-time 5 http://lb/; done | sort | uniq -c | awk '{ print $1 }' | tr '\n' ' ')
 [ "$r" = '3 3 3 ' ]
 ```
@@ -68,6 +69,7 @@ A server line takes parameters after the address; one marks it unavailable witho
 ```
 
 ```check host=app
+# why: requests still reach app3, or do not share app1 and app2 evenly
 r=$(for i in $(seq 8); do curl -s --max-time 5 http://lb/; done | sort | uniq -c | awk '{ print $1 " " $NF }' | tr '\n' ' ')
 [ "$r" = '4 app1 4 app2 ' ]
 ```
@@ -85,6 +87,7 @@ Take the parameter off again, `nginx -t`, reload.
 ```
 
 ```check host=app
+# why: requests do not reach all three apps again
 r=$(for i in $(seq 6); do curl -s --max-time 5 http://lb/; done | sort -u | wc -l)
 [ "$r" = 3 ]
 ```

@@ -42,6 +42,7 @@ Location modifiers: `=` exact, `^~` prefix that stops the search, `~` and `~*` r
 ```
 
 ```check host=app
+# why: /status does not answer exact, or /status/x does not still answer prefix
 [ "$(curl -s --max-time 5 -H 'Host: loc.lab.example' http://lb/status)" = exact ] &&
 [ "$(curl -s --max-time 5 -H 'Host: loc.lab.example' http://lb/status/x)" = prefix ]
 ```
@@ -59,6 +60,7 @@ A `~` location takes a regular expression; anchor it at the end of the URI. The 
 ```
 
 ```check host=app
+# why: a .css URI does not answer regex, or a .php URI does not get 403
 [ "$(curl -s --max-time 5 -H 'Host: loc.lab.example' http://lb/a/b.css)" = regex ] &&
 [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -H 'Host: loc.lab.example' http://lb/x.php)" = 403 ]
 ```
@@ -79,6 +81,7 @@ A matching regex beats a plain prefix, unless the prefix has the modifier that s
 ```
 
 ```check host=app
+# why: /static/site.css does not answer static, or other .css no longer answers regex
 [ "$(curl -s --max-time 5 -H 'Host: loc.lab.example' http://lb/static/site.css)" = static ] &&
 [ "$(curl -s --max-time 5 -H 'Host: loc.lab.example' http://lb/other/site.css)" = regex ]
 ```
@@ -100,6 +103,7 @@ add_header is inherited only by a location that has no add_header of its own: th
 ```
 
 ```check host=app
+# why: /api/ does not answer api with both X-Api: yes and X-Site: loc
 h=$(curl -s -D - -o /dev/null --max-time 5 -H 'Host: loc.lab.example' http://lb/api/x)
 printf '%s' "$h" | grep -qi '^X-Api: yes' && printf '%s' "$h" | grep -qi '^X-Site: loc' &&
 [ "$(curl -s --max-time 5 -H 'Host: loc.lab.example' http://lb/api/x)" = api ]

@@ -38,6 +38,7 @@ TCP balancing is a `stream {}` block, at the top level, not in http. On RHEL its
 ```
 
 ```check host=app
+# why: connections to lb:7000 do not reach both TCP echoes (is the stream block loaded, and 7000 open?)
 r=$(for i in 1 2 3 4; do
     timeout 5 bash -c 'exec 3<>/dev/tcp/lb/7000; echo ping >&3; read -r line <&3; echo "$line"' 2>/dev/null
 done | sort -u)
@@ -71,6 +72,7 @@ On UDP port 7053, balance across `app:5301` and `app:5302`, expecting one answer
 ```
 
 ```check host=app
+# why: UDP to lb:7053 does not reach both echoes
 python3 - <<'X'
 import socket, sys
 seen = set()

@@ -65,6 +65,7 @@ curl's `-o` saves the answer to a file. Then curl's `--cacert` uses it to check 
 ```
 
 ```check
+# why: curl with /etc/pki/nginx/lab-ca.crt cannot verify app's certificate
 curl -s --max-time 5 --cacert /etc/pki/nginx/lab-ca.crt https://app.lab.example:8443/ | grep -qx 'served by app-tls'
 ```
 
@@ -86,6 +87,7 @@ proxy_pass to https://, and the `proxy_ssl_*` directives: one turns checking on,
 ```
 
 ```check
+# why: proxy_ssl_verify is not on, or /secure/ does not reach app-tls
 nginx -T 2>/dev/null | grep -Eq '^[[:space:]]*proxy_ssl_verify[[:space:]]+on;' &&
 curl -s --max-time 5 -H 'Host: lb' http://127.0.0.1/secure/ | grep -qx 'served by app-tls'
 ```
@@ -109,6 +111,7 @@ A stream server can read the name the client asks for without decrypting (`ssl_p
 ```
 
 ```check host=app
+# why: lb:8444 does not hand app's own certificate through
 echo | timeout 5 openssl s_client -connect lb:8444 -servername app.lab.example 2>/dev/null |
     grep -Eq '^subject=.*CN ?= ?app\.lab\.example'
 ```
@@ -139,6 +142,7 @@ Make the CA, then a key, a request and a certificate signed with it (`openssl x5
 ```
 
 ```check
+# why: 8445 does not refuse a client without a certificate (400) and greet CN=ops with one
 [ "$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 https://127.0.0.1:8445/)" = 400 ] &&
 curl -sk --max-time 5 --cert /root/client.crt --key /root/client.key https://127.0.0.1:8445/ | grep -qx 'hello CN=ops'
 ```

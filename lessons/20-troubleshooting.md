@@ -45,6 +45,7 @@ Make the configuration valid: `nginx -t` should pass.
 ```
 
 ```check
+# why: nginx -t still fails
 nginx -t -q 2>/dev/null
 ```
 
@@ -64,6 +65,7 @@ Three things can stop it: SELinux's port labels (`semanage port -l`), the firewa
 ```
 
 ```check host=app
+# why: app does not get the maintenance page on lb:8090 (SELinux port, firewall, the service)
 curl -s --max-time 5 http://lb:8090/ | grep -qx 'down for maintenance'
 ```
 
@@ -89,6 +91,7 @@ A reload keeps the master and starts new workers; a restart starts a new master.
 ```
 
 ```check
+# why: the page does not say back soon, or the master was restarted instead of reloaded
 pid=$(cat /run/nginx.pid) &&
 m=$(ps -o etimes= -p "$pid" | tr -d ' ') &&
 w=$(ps --ppid "$pid" -o etimes=,cmd= | awk '/worker process/ { print $1 }' | sort -n | head -1) &&

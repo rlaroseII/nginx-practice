@@ -35,6 +35,7 @@ Set `worker_processes` to 2, and reload. `ps` should show two worker processes.
 ```
 
 ```check
+# why: the running master does not have exactly two worker processes (reloaded?)
 [ "$(ps --ppid "$(cat /run/nginx.pid)" -o cmd= | grep -c 'worker process')" = 2 ]
 ```
 
@@ -56,6 +57,7 @@ Three things must allow it: a `root` for the server, the worker's user reaching 
 ```
 
 ```check host=app
+# why: site.lab.example does not serve site works (the error log says whether it is the root, the modes or SELinux)
 curl -s --max-time 5 -H 'Host: site.lab.example' http://lb/ | grep -qx 'site works'
 ```
 
@@ -88,6 +90,7 @@ chmod takes the mode in octal; the worker runs as nginx, not root. The error log
 ```
 
 ```check host=app
+# why: secret.html does not get 403 from app
 [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -H 'Host: site.lab.example' http://lb/secret.html)" = 403 ]
 ```
 

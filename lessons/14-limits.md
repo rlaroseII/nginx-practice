@@ -58,6 +58,7 @@ Under `/api/`, allow each client 1 request per second with a burst of 3 (`nodela
 ```
 
 ```check host=app
+# why: ten quick /api/ requests did not get some 200s and the rest 429
 r=$(for i in $(seq 10); do curl -s -o /dev/null -w '%{http_code}\n' --max-time 5 http://lb/api/x; done | sort | uniq -c | awk '{ print $2 }' | tr '\n' ' ')
 [ "$r" = '200 429 ' ]
 ```
@@ -76,6 +77,7 @@ Connections, not requests: `limit_conn_zone` and `limit_conn`, with the same kin
 ```
 
 ```check host=app
+# why: two /slow requests at once did not get one 200 and one 429
 a=$(mktemp); b=$(mktemp)
 curl -s -o /dev/null -w '%{http_code}' --max-time 10 'http://lb/slow?s=3' > "$a" &
 sleep 0.5
@@ -104,6 +106,7 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ```check host=app
+# why: /big.bin did not download fully, or came faster than about 50 KB/s
 t=$(curl -s -o /dev/null -w '%{time_total}' --max-time 20 http://lb/big.bin)
 s=$(curl -s -o /dev/null -w '%{size_download}' --max-time 20 http://lb/big.bin)
 [ "$s" = 200000 ] && awk -v t="$t" 'BEGIN { exit !(t >= 3) }'

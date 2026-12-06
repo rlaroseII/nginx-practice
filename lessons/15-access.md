@@ -55,6 +55,7 @@ Under `/admin/`, refuse app's address (`192.168.160.20`) with 403; everyone else
 ```
 
 ```check host=app
+# why: app is not refused /admin/ with 403, or is refused everything else
 [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://lb/admin/)" = 403 ] &&
 [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://lb/)" = 200 ]
 ```
@@ -73,6 +74,7 @@ Under `/api/`, allow only GET (and HEAD); any other method gets 403.
 ```
 
 ```check host=app
+# why: a POST to /api/ does not get 403, or a GET does not get 200
 [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST -d x=1 http://lb/api/x)" = 403 ] &&
 [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://lb/api/x)" = 200 ]
 ```
@@ -93,6 +95,7 @@ Under `/private/`, ask for a user name and password: the user `ops`, password `P
 ```
 
 ```check host=app
+# why: /private/ does not ask (401) and let ops in with Practice-2026 only
 [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://lb/private/)" = 401 ] &&
 [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -u ops:Practice-2026 http://lb/private/)" = 200 ] &&
 [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -u ops:wrong http://lb/private/)" = 401 ]
@@ -114,6 +117,7 @@ A regex location that matches a slash followed by a dot, anywhere in the URI, wi
 ```
 
 ```check host=app
+# why: a path with a dot-part does not get 403, or an ordinary path is refused
 [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://lb/.git/config)" = 403 ] &&
 [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://lb/a/.env)" = 403 ] &&
 [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://lb/a/b)" = 200 ]

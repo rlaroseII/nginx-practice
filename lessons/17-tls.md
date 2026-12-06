@@ -63,6 +63,7 @@ Make a 2048-bit RSA key `/etc/pki/nginx/private/lb.key` and a self-signed certif
 ```
 
 ```check
+# why: the key is not root 600, or the certificate lacks the names, does not match the key, or is not for a year
 k=/etc/pki/nginx/private/lb.key c=/etc/pki/nginx/lb.crt
 [ "$(stat -c '%U %a' "$k")" = 'root 600' ] &&
 openssl x509 -in "$c" -noout -ext subjectAltName 2>/dev/null | grep -q 'DNS:lb.lab.example' &&
@@ -86,6 +87,7 @@ A second `listen` (443, with `ssl`) in the same server, and the two directives n
 ```
 
 ```check host=app
+# why: https://lb/ does not reach the pool (443 open, and listening with ssl?)
 curl -sk --max-time 5 https://lb/ | grep -q '^served by app'
 ```
 
@@ -109,6 +111,7 @@ One directive lists the protocols to allow.
 ```
 
 ```check
+# why: ssl_protocols is not TLSv1.2 TLSv1.3, or a 1.2 or 1.3 handshake fails
 nginx -T 2>/dev/null | grep -Eq '^[[:space:]]*ssl_protocols[[:space:]]+TLSv1\.2[[:space:]]+TLSv1\.3;' &&
 echo | timeout 5 openssl s_client -connect 127.0.0.1:443 -tls1_2 2>/dev/null | grep -q 'BEGIN CERTIFICATE' &&
 echo | timeout 5 openssl s_client -connect 127.0.0.1:443 -tls1_3 2>/dev/null | grep -q 'BEGIN CERTIFICATE'
@@ -130,6 +133,7 @@ A server for port 80 alone whose only job is `return 301` to https, with the var
 ```
 
 ```check host=app
+# why: http://lb/x?y=1 does not get a 301 to the same URI over https
 [ "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 5 http://lb/x?y=1)" = '301 https://lb/x?y=1' ] &&
 curl -sk --max-time 5 https://lb/ | grep -q '^served by app'
 ```

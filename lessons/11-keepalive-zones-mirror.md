@@ -56,6 +56,7 @@ Give the upstream a shared memory zone: `zone backend 64k;`.
 ```
 
 ```check
+# why: the upstream backend has no zone
 nginx -T 2>/dev/null | grep -Eq '^[[:space:]]*zone[[:space:]]+backend[[:space:]]+[0-9]+[kKmM];'
 ```
 
@@ -76,6 +77,7 @@ Keep up to 8 idle connections to the backends open for reuse. The backends' `/he
 ```
 
 ```check host=app
+# why: lb does not reuse its connections to the backends (requests 1 and 4 came from different ports)
 p=$(for i in 1 2 3 4; do curl -s --max-time 5 http://lb/headers | grep '^peer:'; done)
 [ "$(printf '%s\n' "$p" | sed -n 1p)" = "$(printf '%s\n' "$p" | sed -n 4p)" ] &&
 [ -n "$(printf '%s\n' "$p" | sed -n 1p)" ]
@@ -107,6 +109,7 @@ Send a copy of every request to `app:8085` (the mirror), whose answers are throw
 ```
 
 ```check host=app
+# why: the mirror on app:8085 is not getting a copy of each request
 a=$(curl -s --max-time 5 http://app:8085/_admin/count)
 for i in 1 2 3 4 5; do curl -s -o /dev/null --max-time 5 http://lb/; done
 sleep 1

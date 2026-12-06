@@ -65,6 +65,7 @@ systemctl restart nginx 2>/dev/null || true
 ```
 
 ```check
+# why: secure.lab.example does not answer secure ok to a client trusting the lab CA
 curl -s --max-time 5 --cacert /etc/pki/nginx/lab-ca.crt --resolve secure.lab.example:443:127.0.0.1 https://secure.lab.example/ | grep -qx 'secure ok'
 ```
 
@@ -85,6 +86,7 @@ systemctl restart nginx
 ```
 
 ```check
+# why: old.lab.example's certificate is still refused by a client trusting the lab CA
 curl -s --max-time 5 --cacert /etc/pki/nginx/lab-ca.crt --resolve old.lab.example:443:127.0.0.1 https://old.lab.example/ | grep -qx 'old ok'
 ```
 
@@ -105,6 +107,7 @@ systemctl reload nginx
 ```
 
 ```check
+# why: named.lab.example's certificate is still for the wrong name
 curl -s --max-time 5 --cacert /etc/pki/nginx/lab-ca.crt --resolve named.lab.example:443:127.0.0.1 https://named.lab.example/ | grep -qx 'named ok'
 ```
 

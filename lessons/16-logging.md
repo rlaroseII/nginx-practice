@@ -55,6 +55,7 @@ Define the log format `lb`: `$remote_addr $status $request_time $upstream_addr $
 ```
 
 ```check
+# why: the last line of lb-access.log is not in the lb format
 curl -s -o /dev/null --max-time 5 -H 'Host: lb' http://127.0.0.1/
 sleep 0.5
 tail -n 1 /var/log/nginx/lb-access.log | grep -Eq '^[0-9a-f.:]+ 200 [0-9.]+ [0-9.]+:808[123] [0-9.]+ "GET / HTTP/1\.[01]"$'
@@ -74,6 +75,7 @@ Give lb's server its own error log, `/var/log/nginx/lb-error.log`, at level `war
 ```
 
 ```check
+# why: lb's server has no error_log /var/log/nginx/lb-error.log at warn, or the file was not made (reloaded?)
 nginx -T 2>/dev/null | grep -Eq '^[[:space:]]*error_log[[:space:]]+/var/log/nginx/lb-error\.log[[:space:]]+warn;' &&
 [ -f /var/log/nginx/lb-error.log ]
 ```

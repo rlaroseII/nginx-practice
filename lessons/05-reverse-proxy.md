@@ -28,6 +28,7 @@ systemctl enable -q --now nginx
 ```
 
 ```check host=app
+# why: proxy.lab.example does not get served by app1 (a 502? read the error log: SELinux, or the address)
 curl -s --max-time 5 -H 'Host: proxy.lab.example' http://lb/ | grep -qx 'served by app1'
 ```
 
@@ -53,6 +54,7 @@ setsebool changes a boolean until the next boot unless given one option. `semana
 ```
 
 ```check
+# why: httpd_can_network_connect is not on, or not set persistently (-P)
 semanage boolean -l -C | grep -q '^httpd_can_network_connect ' &&
 getsebool httpd_can_network_connect | grep -q -- '--> on$'
 ```
@@ -74,6 +76,7 @@ App1's `/headers` shows what it receives. Make NGINX pass the client's Host (`$h
 ```
 
 ```check host=app
+# why: app1 is not told the client's Host, X-Real-IP and X-Forwarded-For
 h=$(curl -s --max-time 5 -H 'Host: proxy.lab.example' http://lb/headers)
 printf '%s\n' "$h" | grep -qi '^host: proxy.lab.example$' &&
 printf '%s\n' "$h" | grep -qi '^x-real-ip: [0-9]' &&
@@ -96,6 +99,7 @@ Add the response header `X-Upstream`, with the address and port of the backend t
 ```
 
 ```check host=app
+# why: the answer has no X-Upstream header with app1's address and port
 curl -s -D - -o /dev/null --max-time 5 -H 'Host: proxy.lab.example' http://lb/ | grep -qiE '^X-Upstream: [0-9.]+:8081'
 ```
 

@@ -37,6 +37,7 @@ Two server blocks with different `server_name`s and `root`s, each in its own .co
 ```
 
 ```check host=app
+# why: a.lab.example and b.lab.example do not serve site a and site b
 curl -s --max-time 5 -H 'Host: a.lab.example' http://lb/ | grep -qx 'site a' &&
 curl -s --max-time 5 -H 'Host: b.lab.example' http://lb/ | grep -qx 'site b'
 ```
@@ -61,6 +62,7 @@ One server per port is the default: the first, unless one says `default_server` 
 ```
 
 ```check host=app
+# why: an unknown name, or lb's address, does not get 404 with: no such site
 r=$(curl -s --max-time 5 -w ' %{http_code}' -H 'Host: nobody.lab.example' http://lb/)
 [ "$r" = 'no such site
  404' ] && [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://lb/)" = 404 ]
@@ -85,6 +87,7 @@ A `server_name` takes several names, and a * at the start of one.
 ```
 
 ```check host=app
+# why: www.b.lab.example does not serve site b
 curl -s --max-time 5 -H 'Host: www.b.lab.example' http://lb/ | grep -qx 'site b'
 ```
 

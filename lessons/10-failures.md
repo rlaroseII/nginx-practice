@@ -57,6 +57,7 @@ Two server parameters: how many failures, and the window (which is also how long
 ```
 
 ```check
+# why: not all three servers have max_fails=2 and fail_timeout=30s
 [ "$(nginx -T 2>/dev/null | grep -Ec 'server app:808[123].*max_fails=2.*fail_timeout=30s')" = 3 ]
 ```
 
@@ -79,6 +80,7 @@ One server parameter makes a server wait until all the others are unavailable. I
 ```
 
 ```check
+# why: app4 is not in the pool as backup, or it gets requests while the others are up
 nginx -T 2>/dev/null | grep -Eq '^[[:space:]]*server[[:space:]]+app:8084[[:space:]]+backup;' || exit 1
 r=$(for i in $(seq 9); do curl -s --max-time 5 -H 'Host: lb' http://127.0.0.1/; done)
 ! printf '%s\n' "$r" | grep -q app4 && [ "$(printf '%s\n' "$r" | grep -c 'served by')" = 9 ]
@@ -97,6 +99,7 @@ The backends' `/_admin/down?s=N` stops one for N seconds. curl each of the three
 ```
 
 ```check host=app
+# why: requests are not answered by app4 (are app1 to app3 down?)
 curl -s --max-time 10 http://lb/ | grep -qx 'served by app4'
 ```
 

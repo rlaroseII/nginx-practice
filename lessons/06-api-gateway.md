@@ -31,6 +31,7 @@ A location per route, each with its own `proxy_pass`; the third proxies to an `u
 ```
 
 ```check host=app
+# why: the three routes do not reach app1, app2 and the api_v2 pool as asked
 o=$(curl -s --max-time 5 -H 'Host: api.lab.example' http://lb/api/v1/orders/7)
 u=$(curl -s --max-time 5 -H 'Host: api.lab.example' http://lb/api/v1/users/3)
 v=$(curl -s --max-time 5 -H 'Host: api.lab.example' http://lb/api/v2/x)
@@ -74,6 +75,7 @@ A location for the rest of `/api/` that returns 404 itself; `default_type` sets 
 ```
 
 ```check host=app
+# why: another /api/ path does not get 404 with the JSON error and application/json
 r=$(curl -s -D /tmp/h.$$ --max-time 5 -H 'Host: api.lab.example' -w ' %{http_code}' http://lb/api/v9/x)
 t=$(grep -i '^content-type:' /tmp/h.$$ | tr -d '\r')
 rm -f /tmp/h.$$
@@ -101,6 +103,7 @@ A `map` (in http) turns the key header ($http_x_api_key) into a client name, or 
 ```
 
 ```check host=app
+# why: no key, a wrong key and the two right keys do not get 401, 403 and 200
 c() { curl -s -o /dev/null -w '%{http_code}' --max-time 5 -H 'Host: api.lab.example' "$@" http://lb/api/v1/orders/1; }
 [ "$(c)" = 401 ] && [ "$(c -H 'X-API-Key: nope')" = 403 ] &&
 [ "$(c -H 'X-API-Key: key-alpha')" = 200 ] && [ "$(c -H 'X-API-Key: key-beta')" = 200 ]
@@ -124,6 +127,7 @@ Each key may make 2 requests a second (a burst of 2, `nodelay`), refused with `4
 ```
 
 ```check host=app
+# why: key-alpha is not limited to 200s then 429s, or key-beta is slowed by it
 c() { curl -s -o /dev/null -w '%{http_code}\n' --max-time 5 -H 'Host: api.lab.example' -H "X-API-Key: $1" http://lb/api/v1/orders/1; }
 a=$(for i in $(seq 10); do c key-alpha; done | sort -u | tr '\n' ' ')
 b=$(c key-beta)

@@ -28,6 +28,7 @@ One systemctl command starts a service and enables it at boot.
 ```
 
 ```check
+# why: nginx is not both running and enabled at boot
 systemctl is-active -q nginx && systemctl is-enabled -q nginx
 ```
 
@@ -43,6 +44,7 @@ firewalld knows http as a service; change the permanent rules and the ones in fo
 ```
 
 ```check host=app
+# why: app cannot get the page from lb on port 80: is http allowed in lb's firewall, and nginx running?
 [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://lb/)" = 200 ]
 ```
 
@@ -81,6 +83,7 @@ A `server {}` block needs `listen` and `server_name`; `return` answers with a co
 ```
 
 ```check host=app
+# why: a request for hello.lab.example does not get exactly: hello from nginx
 curl -s --max-time 5 -H 'Host: hello.lab.example' http://lb/ | grep -qx 'hello from nginx'
 ```
 

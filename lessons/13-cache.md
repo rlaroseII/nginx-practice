@@ -58,6 +58,7 @@ Make a cache in `/var/cache/nginx/lab` with the zone `lab` (10 MB of keys, at mo
 ```
 
 ```check host=app
+# why: a second request for /cacheable is not a HIT from the cache
 a=$(curl -s --max-time 5 http://lb/cacheable)
 h=$(curl -s -D - --max-time 5 http://lb/cacheable)
 [ -n "$a" ] && printf '%s' "$h" | grep -qF "$a" && printf '%s' "$h" | grep -qi '^X-Cache-Status: HIT'
@@ -77,6 +78,7 @@ Responses that say nothing about caching (like `/`) should be cached for 10 seco
 ```
 
 ```check host=app
+# why: a second request for / within 10 seconds is not a HIT
 curl -s -o /dev/null --max-time 5 http://lb/
 curl -s -D - -o /dev/null --max-time 5 http://lb/ | grep -qi '^X-Cache-Status: HIT'
 ```
@@ -98,6 +100,7 @@ Either a location for `/api/` without `proxy_cache`, or the two directives that 
 ```
 
 ```check host=app
+# why: /api/ was served from the cache, or does not answer 200
 for i in 1 2 3; do curl -s -D - -o /dev/null --max-time 5 http://lb/api/x; done | grep -qi '^X-Cache-Status: HIT' && exit 1
 [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://lb/api/x)" = 200 ]
 ```

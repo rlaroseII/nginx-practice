@@ -7,9 +7,11 @@ lab: clean
 # When a server fails
 
 The pool `backend` (app1, app2, app3) is ready in
-`/etc/nginx/conf.d/lb.conf`. Servers will fail now: `curl
-'http://app:8082/_admin/down?s=60'` (from lb) makes app2 stop listening
-for 60 seconds.
+`/etc/nginx/conf.d/lb.conf`. Now servers fail on purpose: `curl
+'http://app:8082/_admin/down?s=60'` (run on lb) makes app2 stop listening
+for 60 seconds. The point of a pool is that clients never notice. In this
+lesson: tune how quickly NGINX gives up on a failing server, watch it
+route around one, and add a backup for when they all fail.
 
 ```setup
 set -e
@@ -54,7 +56,17 @@ done
 > checks: NGINX Open Source learns only from real traffic.
 
 ## Fail faster, forgive slower
-For each server in the pool: unavailable after 2 failures within 30 seconds (`max_fails=2 fail_timeout=30s`).
+For each server in the pool, set it to be considered unavailable after 2 failures within 30 seconds: `max_fails=2 fail_timeout=30s`. The defaults (1 failure, 10 seconds) can be too twitchy or too slow for a given service. Check it yourself: `nginx -T | grep max_fails` shows the setting on all three lines.
+
+> Both are parameters on each `server` line:
+>
+> ```
+> server app:8081 max_fails=2 fail_timeout=30s;
+> ```
+>
+> `fail_timeout` does two jobs: the window in which failures are
+> counted, and how long the server is then left out. `max_fails=0` turns
+> the counting off for a server.
 
 ```hint
 Two server parameters: how many failures, and the window (which is also how long it is then left out).
@@ -71,13 +83,17 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## Nobody notices
-Take app2 down for 60 seconds (`curl 'http://app:8082/_admin/down?s=60'` on lb), then send requests from lb: every one is answered, by app1 or app3. Watch `/var/log/nginx/error.log`: "connect() failed ... while connecting to upstream". Then `Enter`.
+Take app2 down for 60 seconds (`curl 'http://app:8082/_admin/down?s=60'` on lb), then send requests from lb: every one is answered, by app1 or app3. Meanwhile, watch `/var/log/nginx/error.log`: "connect() failed ... while connecting to upstream" shows NGINX moving on. Then press `Enter`.
 
 > The client got its answer; the log shows NGINX moving on. With
 > `max_fails=2`, after two such failures app2 gets nothing for 30 s.
 
 ## A backup
-Add `app:8084` (app4) to the pool as a `backup`: it gets traffic only when all the others are unavailable. With all three up, nothing goes to app4.
+Add `app:8084` (app4) to the pool as a `backup` server: it gets traffic only when all the others are unavailable. With all three up, nothing goes to app4. A backup can be a "sorry" page or a small spare. Check it yourself: ten requests never name app4.
+
+> `server app:8084 backup;`. A backup cannot be used with the hash,
+> ip_hash or random methods, which have their own ways of handling a
+> missing server.
 
 ```hint
 One server parameter makes a server wait until all the others are unavailable. It cannot be used with hash methods.
@@ -96,7 +112,11 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## All of them down
-Take app1, app2 and app3 down for 60 seconds (three `curl`s on lb, to 8081, 8082, 8083). Requests should then be answered by app4.
+Take app1, app2 and app3 down for 60 seconds (three `curl`s on lb, to ports 8081, 8082 and 8083), then send requests: they should be answered by app4. Check it yourself: within the 60 seconds, `curl -s -H 'Host: lb' http://127.0.0.1/` names app4.
+
+> When every primary server is marked unavailable, NGINX turns to the
+> backups. When the primaries recover, traffic returns to them. If there
+> were no backup, clients would get 502 Bad Gateway.
 
 ```hint
 The backends' `/_admin/down?s=N` stops one for N seconds. curl each of the three ports from lb.

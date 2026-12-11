@@ -6,8 +6,12 @@ lab: clean
 ---
 # A pool of servers
 
-Three copies of the app (8081, 8082, 8083) behind one name: lb. NGINX
-sends each request to the next one in turn.
+Load balancing is NGINX's headline job and the certification tests it in
+the most depth. Three copies of the app run on app's ports 8081, 8082 and
+8083; lb puts them behind one name and spreads requests across them, so
+that one copy can fail or be taken out for maintenance without clients
+noticing. In this lesson: the pool, taking a server out, and putting it
+back.
 
 ```setup
 set -e
@@ -25,7 +29,26 @@ systemctl enable -q --now nginx
 > pool through an API are NGINX Plus.
 
 ## The pool
-Make the upstream `backend` with `app:8081`, `app:8082` and `app:8083`, and a server for `lb` and `lb.lab.example` that proxies to it. Nine requests from app should reach all three.
+Make the upstream `backend` with `app:8081`, `app:8082` and `app:8083`, and a server for the names `lb` and `lb.lab.example` that proxies to it. Nine requests from app should reach all three. Check it yourself: `for i in $(seq 9); do curl -s -H 'Host: lb' http://127.0.0.1/; done` names app1, app2 and app3 in turn.
+
+> ```
+> upstream backend {
+>     server app:8081;
+>     server app:8082;
+>     server app:8083;
+> }
+>
+> server {
+>     listen 80;
+>     server_name lb lb.lab.example;
+>     location / {
+>         proxy_pass http://backend;
+>     }
+> }
+> ```
+>
+> With no method named, NGINX uses round robin: each new request goes to
+> the next server in the list.
 
 ```hint
 An `upstream NAME {}` block (in http) lists servers; `proxy_pass http://NAME;` uses it. Round robin is the default.
@@ -59,7 +82,7 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## One out for maintenance
-Take app3 out of the pool without deleting its line: mark it `down`. Requests go to app1 and app2 only.
+Take app3 out of the pool without deleting its line, by marking it `down`, and reload. Requests then go to app1 and app2 only. This is how you take a server out to patch it. Check it yourself: nine requests name only app1 and app2.
 
 > `down` keeps the server in the configuration (and keeps ip_hash's and
 > hash's mapping for the others stable) while sending it nothing. Remove
@@ -81,7 +104,11 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## Back in
-Put app3 back in the pool, and reload.
+Put app3 back in the pool (remove `down`) and reload. Check it yourself: nine requests reach all three again.
+
+> After every change to a pool: `nginx -t`, reload, and send a few
+> requests to see the spread. A reload is safe under load: requests in
+> flight finish on the old workers.
 
 ```hint
 Take the parameter off again, `nginx -t`, reload.

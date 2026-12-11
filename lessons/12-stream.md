@@ -6,8 +6,10 @@ lab: clean
 ---
 # Layer 4: TCP and UDP
 
-Load balance traffic that is not HTTP: app's TCP echo servers (9001,
-9002) behind lb's port 7000, and its UDP echo servers (5301, 5302)
+Not everything is HTTP. NGINX can also balance raw TCP connections and UDP
+datagrams, at layer 4, without understanding what is inside: a database, a
+mail server, DNS. In this lesson: app's TCP echo servers (ports 9001 and
+9002) behind lb's port 7000, and its UDP echo servers (5301 and 5302)
 behind lb's port 7053.
 
 ```setup
@@ -33,7 +35,25 @@ systemctl enable -q --now nginx
 > locations, headers or URIs: just bytes to a server.
 
 ## TCP
-On port 7000, balance TCP connections across `app:9001` and `app:9002`. Four connections from app should reach both.
+On port 7000, balance TCP connections across `app:9001` and `app:9002`. Four connections from app should reach both. Check it yourself: on lb, `for i in 1 2 3 4; do echo hi | timeout 2 nc 127.0.0.1 7000; done` answers echo1 and echo2.
+
+> In the `stream {}` block at the top level of nginx.conf:
+>
+> ```
+> stream {
+>     upstream echo_tcp {
+>         server app:9001;
+>         server app:9002;
+>     }
+>     server {
+>         listen 7000;
+>         proxy_pass echo_tcp;
+>     }
+> }
+> ```
+>
+> Note `proxy_pass echo_tcp;` with no `http://`: in stream there is no
+> protocol, only bytes. Open 7000/tcp in the firewall too.
 
 ```hint
 TCP balancing is a `stream {}` block, at the top level, not in http. On RHEL its module is a package (nginx-mod-stream); a file in stream.d needs an include in nginx.conf.
@@ -64,7 +84,7 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## UDP
-On UDP port 7053, balance across `app:5301` and `app:5302`, expecting one answer per request.
+On UDP port 7053, balance across `app:5301` and `app:5302`, expecting one answer per request. UDP has no connection, so NGINX must be told when an exchange is over. Check it yourself: on lb, `echo hi | timeout 2 nc -u 127.0.0.1 7053` answers udp1 or udp2.
 
 > `listen 7053 udp;`, and `proxy_responses 1;` so NGINX stops waiting
 > after one datagram comes back (DNS is the usual case).

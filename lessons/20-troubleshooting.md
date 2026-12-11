@@ -6,8 +6,11 @@ lab: clean
 ---
 # Broken on purpose
 
-lb starts this lesson broken: NGINX does not start. Find out why, fix it,
-then make a change without dropping anyone.
+lb starts this lesson broken: NGINX does not start. A methodical order of
+looking beats guessing: what systemd says, what `nginx -t` says, what the
+logs say, and whether SELinux or the firewall is involved. In this lesson
+you find why, fix it, get the site served, then change it without dropping
+anyone.
 
 ```setup
 set -e
@@ -39,7 +42,14 @@ systemctl restart nginx 2>/dev/null || true
 > larger than `client_max_body_size`.
 
 ## It does not start
-Make the configuration valid: `nginx -t` should pass.
+Make the configuration valid, so that `nginx -t` passes. Read its message carefully: it names the file, the line and what it did not understand. Check it yourself: `nginx -t` ends with "test is successful".
+
+> `nginx -t` stops at the first error, so there may be more than one:
+> run it again after each fix. Typical errors are a missing `;`, a `}`
+> missing or extra, a directive in the wrong context ("is not allowed
+> here"), and a file that does not exist. `nginx -T` prints the whole
+> configuration with includes, which helps when the error is in a file
+> you did not expect.
 
 ```hint
 `nginx -t` names the file and the line; the mistake may be on the line before.
@@ -55,7 +65,7 @@ sed -i 's|^    root /srv/maint$|    root /srv/maint;|' /etc/nginx/conf.d/maint.c
 ```
 
 ## Running, and serving 8090
-Get NGINX running, serving the maintenance page on port 8090 to app.
+Get NGINX running, serving the maintenance page on port 8090 to app. A valid configuration is not the same as a working service. Check it yourself: `systemctl is-active nginx` prints active, and `curl http://127.0.0.1:8090/` shows the page.
 
 > nginx -t passing does not mean it can start: binding port 8090 is
 > refused by SELinux (only ports labelled http_port_t), and the firewall
@@ -78,7 +88,7 @@ systemctl restart nginx
 ```
 
 ## A change without a restart
-Change the page to say `back soon`, and apply it with a reload, not a restart: the master process should stay the one that has been running, with new workers under it.
+Change the page to say `back soon`, and apply it with a reload, not a restart: the master process should stay the same one that has been running, with new workers under it. A reload drops nobody; a restart drops every connection. Check it yourself: note the master's PID with `systemctl show -p MainPID nginx` before and after: it is unchanged.
 
 > A reload (`systemctl reload nginx`, `nginx -s reload`, or `kill -HUP`
 > the master) keeps the master and its open ports; new workers start with

@@ -6,8 +6,11 @@ lab: clean
 ---
 # An API gateway
 
-One front door for several APIs: lb routes each path to its service,
-answers unknown ones in JSON, asks for a key, and limits each key.
+An API gateway is one front door for several APIs: it routes each path to
+its service, answers errors in the API's own format (JSON), checks who is
+calling, and limits each caller. In NGINX it is a reverse proxy built from
+locations, upstreams, `map`, `return` and `limit_req`. In this lesson you
+build one for `api.lab.example`, piece by piece.
 
 ```setup
 set -e
@@ -25,7 +28,25 @@ systemctl enable -q --now nginx
 > location's prefix with `/x/`.
 
 ## Routes
-For `api.lab.example`: `/api/v1/orders/` goes to `app:8081`, `/api/v1/users/` to `app:8082`, and `/api/v2/` to an upstream `api_v2` of `app:8083` and `app:8084`. The backends' `/api/...` answer JSON naming the app and the path.
+For `api.lab.example`, route by path: `/api/v1/orders/` to `app:8081`, `/api/v1/users/` to `app:8082`, and `/api/v2/` to an upstream `api_v2` holding `app:8083` and `app:8084`. The backends' `/api/...` pages answer JSON naming the app and the path, so you can see where each request went. Check it yourself: `curl -H 'Host: api.lab.example' http://127.0.0.1/api/v1/users/x` names app2.
+
+> A location per route, the longest prefix winning:
+>
+> ```
+> upstream api_v2 { server app:8083; server app:8084; }
+>
+> server {
+>     listen 80;
+>     server_name api.lab.example;
+>     location /api/v1/orders/ { proxy_pass http://app:8081; }
+>     location /api/v1/users/  { proxy_pass http://app:8082; }
+>     location /api/v2/        { proxy_pass http://api_v2; }
+> }
+> ```
+>
+> `proxy_pass` with no path after the address passes the request's path
+> on unchanged. With a path (`http://app:8081/x/`), the part of the path
+> the location matched is replaced by it.
 
 ```hint
 A location per route, each with its own `proxy_pass`; the third proxies to an `upstream` block. With no URI in proxy_pass, the path passes as it is.
@@ -66,7 +87,7 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## Unknown APIs, in JSON
-Any other path under `/api/` gets `404` with the body `{"error":"no such API"}` and the type `application/json`.
+Any other path under `/api/` gets `404` with the body `{"error":"no such API"}` and the content type `application/json`. API clients parse errors as JSON; an HTML error page breaks them. Check it yourself: `curl -i -H 'Host: api.lab.example' http://127.0.0.1/api/nope` shows 404, the type and the body.
 
 > `default_type application/json;` sets the type of what `return`
 > sends. Single quotes around the body keep the double quotes in it.
@@ -90,7 +111,7 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## A key, or no entry
-Every request to `api.lab.example` needs the header `X-API-Key`: none gets `401` (`{"error":"API key needed"}`), the keys `key-alpha` and `key-beta` get through, any other key gets `403` (`{"error":"unknown key"}`).
+Every request to `api.lab.example` needs the header `X-API-Key`: no key gets `401` (`{"error":"API key needed"}`), the keys `key-alpha` and `key-beta` get through, and any other key gets `403` (`{"error":"unknown key"}`). Check it yourself: try `curl -i -H 'Host: api.lab.example' -H 'X-API-Key: key-alpha' http://127.0.0.1/api/v1/users/`, then with no key, then with a wrong one.
 
 > A `map` in http turns the key into a name, or "" for unknown keys:
 > `map $http_x_api_key $api_client { default ""; key-alpha alpha;
@@ -117,11 +138,20 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## A limit per key
-Each key may make 2 requests a second (a burst of 2, `nodelay`), refused with `429` beyond that. One key using up its share does not slow the other.
+Limit each API key to 2 requests a second, with a burst of 2 (`nodelay`), refusing the excess with `429`. One key using up its share must not slow the other. Per-caller limits protect the backends from one runaway client. Check it yourself: run ten quick requests with key-alpha and some get 429, while key-beta still gets 200.
 
-> The zone's key is `$api_client`: one bucket per client name. An empty
-> key is not counted at all, which is fine here: those requests are
-> refused earlier.
+> The zone, in http, keyed by the client name the map gave:
+>
+> ```
+> limit_req_zone $api_client zone=perkey:10m rate=2r/s;
+> ```
+>
+> and in the server: `limit_req zone=perkey burst=2 nodelay;` and
+> `limit_req_status 429;` (the default refusal is 503).
+>
+> The zone's key is `$api_client`, so each client name gets its own
+> bucket. An empty key is not counted at all, which is fine here: those
+> requests were refused earlier by the 401 check.
 
 ```hint
 `limit_req_zone` keys its counters on any variable: use the one your map made, so each key has its own share.

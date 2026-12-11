@@ -6,8 +6,11 @@ lab: clean
 ---
 # Restricting access
 
-The pool `backend` is ready behind lb. Restrict who may reach what: by
-address, by method, by password, by path.
+The pool `backend` is ready behind lb. Not every path is for everyone:
+admin pages for some addresses only, an API others may read but not
+change, a private area behind a password, and hidden files nobody should
+fetch. In this lesson you restrict access by address, by method, by
+password and by path.
 
 ```setup
 set -e
@@ -52,7 +55,20 @@ done
 > allowed address or a password in; `satisfy all` (the default) needs both.
 
 ## Not from app
-Under `/admin/`, refuse app's address (`192.168.160.20`) with 403; everyone else may in. (`getent hosts app` shows the address.)
+Under `/admin/`, refuse app's address (`192.168.160.20`) with 403; everyone else may enter. Address rules are the simplest gate in front of admin pages. (`getent hosts app` shows the address.) Check it yourself: from lb, `curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: lb' http://127.0.0.1/admin/` is not 403, while the check from app gets 403.
+
+> In the location:
+>
+> ```
+> location /admin/ {
+>     deny 192.168.160.20;
+>     allow all;
+>     proxy_pass http://backend;
+> }
+> ```
+>
+> Rules are read in order and the first match wins, so `deny` goes
+> before `allow all`. Networks work too: `deny 192.168.160.0/24;`.
 
 ```hint
 `allow` and `deny` are read in order and the first that matches wins.
@@ -71,7 +87,17 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## Read only
-Under `/api/`, allow only GET (and HEAD); any other method gets 403.
+Under `/api/`, allow only the GET method (which also allows HEAD); any other method, such as POST or DELETE, gets 403. Check it yourself: `curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Host: lb' http://127.0.0.1/api/` prints 403, and a plain GET does not.
+
+> `limit_except` lists the methods allowed, and its block applies to all
+> the others:
+>
+> ```
+> location /api/ {
+>     limit_except GET { deny all; }
+>     proxy_pass http://backend;
+> }
+> ```
 
 ```hint
 `limit_except METHOD { ... }`: the rules inside apply to every other method. Allowing GET allows HEAD.
@@ -89,10 +115,27 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## A password
-Under `/private/`, ask for a user name and password: the user `ops`, password `Practice-2026`, in `/etc/nginx/.htpasswd` (bcrypt: `htpasswd -c -B`). The file readable by root and the nginx group only.
+Under `/private/`, ask for a user name and password: the user `ops` with the password `Practice-2026`, stored in `/etc/nginx/.htpasswd` with bcrypt (`htpasswd -c -B`). The file must be readable by root and the nginx group only. Check it yourself: `curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: lb' http://127.0.0.1/private/` prints 401, and with `-u ops:Practice-2026` it does not.
 
-> The workers read the password file, so it must be readable by the
-> nginx user (group), and not by everyone.
+> `htpasswd` is in the httpd-tools package. `-c` creates the file (it
+> replaces an existing one, so only for the first user), `-B` uses
+> bcrypt:
+>
+> ```
+> htpasswd -c -B /etc/nginx/.htpasswd ops
+> chown root:nginx /etc/nginx/.htpasswd
+> chmod 640 /etc/nginx/.htpasswd
+> ```
+>
+> In the location:
+>
+> ```
+> auth_basic "Private";
+> auth_basic_user_file /etc/nginx/.htpasswd;
+> ```
+>
+> The workers read the file, so the nginx group needs read access;
+> others should have none.
 
 ```hint
 `htpasswd` (httpd-tools) makes the file. `auth_basic` (a realm) and `auth_basic_user_file` in the location. The worker reads the file: group nginx.
@@ -114,7 +157,19 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## No hidden files
-Any path with a part starting with a dot (`/.git/config`, `/a/.env`) gets 403, from anyone.
+Make any path with a part starting with a dot, such as `/.git/config` or `/a/.env`, get 403, from anyone. Deployed sites often leak `.git` folders and `.env` files full of secrets. Check it yourself: `curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: lb' http://127.0.0.1/a/.env` prints 403.
+
+> A regular expression location matches a `/.` anywhere in the path:
+>
+> ```
+> location ~ /\. {
+>     deny all;
+> }
+> ```
+>
+> Regular expressions win over ordinary prefixes, so this catches hidden
+> files under every other location too (but not under a `^~` or `=`
+> location).
 
 ```hint
 A regex location that matches a slash followed by a dot, anywhere in the URI, with `deny all;`.

@@ -6,9 +6,12 @@ lab: clean
 ---
 # TLS that does not work
 
-lb starts this lesson with three HTTPS sites, certificates from the lab's
-own CA (`/etc/pki/nginx/lab-ca.crt`, its key in `private/`), and NGINX not
-running. Fix each so a client that trusts the lab CA accepts it.
+lb starts this lesson with three HTTPS sites, their certificates signed by
+the lab's own CA (`/etc/pki/nginx/lab-ca.crt`, its key in `private/`), and
+NGINX not running. Each site is broken in a different, common way: a key
+that does not match its certificate, an expired certificate, and a
+certificate for the wrong name. Fix each, so that a client trusting the
+lab CA accepts it.
 
 ```setup
 set -e
@@ -53,7 +56,7 @@ systemctl restart nginx 2>/dev/null || true
 > `openssl x509 -in CRT -noout -pubkey` and `openssl pkey -in KEY -pubout`.
 
 ## It does not start
-`nginx -t` fails: secure's key does not match its certificate. Issue secure a new certificate (with its current key) from the lab CA, for `secure.lab.example` (as subjectAltName too), and start NGINX.
+`nginx -t` fails: secure's key does not match its certificate. Issue secure a new certificate, for its current key, from the lab CA, for `secure.lab.example` (as subjectAltName too), and start NGINX. Compare the public keys first, to see the mismatch for yourself. Check it yourself: `nginx -t` passes and `systemctl is-active nginx` prints active.
 
 > Sign with the CA: make a request with `openssl req -new -key
 > private/secure.key -subj /CN=secure.lab.example -addext
@@ -80,7 +83,15 @@ systemctl restart nginx
 ```
 
 ## Expired
-`old.lab.example`'s certificate ran out years ago. Give it a new one from the lab CA, and reload.
+`old.lab.example`'s certificate ran out years ago. Give it a new one from the lab CA, and reload. An expired certificate is the most common TLS outage. Check it yourself: `openssl x509 -in` its new certificate `-noout -enddate` shows a date in the future, and `curl --cacert /etc/pki/nginx/lab-ca.crt --resolve old.lab.example:443:127.0.0.1 https://old.lab.example/` works.
+
+> Find which file the site uses with `nginx -T | grep -A5
+> old.lab.example`, and see its dates with `openssl x509 -in FILE -noout
+> -dates`. Issue a new certificate the same way as secure's: a request
+> from its key, signed by the lab CA with a subjectAltName for the name,
+> then `nginx -t` and a reload. `--resolve NAME:PORT:ADDRESS` makes curl
+> connect to an address while sending and checking the name, as a real
+> client would.
 
 ```hint
 `openssl x509 -noout -dates` shows it. A new request from its key, signed by the CA with new dates.
@@ -101,7 +112,13 @@ systemctl reload nginx
 ```
 
 ## The wrong name
-`named.lab.example` serves a certificate for another name. Fix it, and reload.
+`named.lab.example` serves a certificate made out for another name. Fix it, and reload. Clients check the name they asked for against the certificate's subjectAltName, not its CN. Check it yourself: `openssl s_client -connect 127.0.0.1:443 -servername named.lab.example </dev/null 2>/dev/null | openssl x509 -noout -ext subjectAltName` shows named.lab.example.
+
+> Look at what the server sends: `openssl s_client -connect
+> 127.0.0.1:443 -servername named.lab.example` shows the certificate and
+> ends with "Verify return code". Then either point the site at the
+> right certificate if one exists, or issue a new one for
+> named.lab.example (as for the others), and reload.
 
 ```hint
 `openssl x509 -noout -subject -ext subjectAltName` shows the name it has. Clients check subjectAltName, not only the CN.

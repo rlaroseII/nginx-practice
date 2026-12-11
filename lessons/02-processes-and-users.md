@@ -6,8 +6,11 @@ lab: clean
 ---
 # Processes, users and permissions
 
-NGINX is running on lb. See who runs what, change the number of workers,
-and serve files the workers are allowed to read.
+NGINX is running on lb. In this lesson: see which processes it runs and as
+which user, change how many workers it has, and serve files from a folder
+of your own, which brings in the two things that decide whether a worker
+may read a file: ordinary permissions and SELinux. Most 403s on a real
+server come from one or the other.
 
 ```setup
 set -e
@@ -17,7 +20,7 @@ systemctl enable -q --now nginx
 ```
 
 ## Who runs what
-`ps -o user,pid,ppid,cmd -C nginx`: the master runs as root, the workers as `nginx` (the `user` directive at the top of nginx.conf). Then `Enter`.
+See NGINX's processes and their users: `ps -o user,pid,ppid,cmd -C nginx`. The master runs as root, and the workers, whose parent (PPID) is the master, as `nginx`, the user named by the `user` directive at the top of nginx.conf. Then press `Enter`.
 
 > The master needs root to open ports below 1024 and read the private
 > keys; it does no request work. Workers run as the `user` directive's
@@ -25,7 +28,7 @@ systemctl enable -q --now nginx
 > folder on the way to it must let them through (x).
 
 ## Two workers
-Set `worker_processes` to 2, and reload. `ps` should show two worker processes.
+Set `worker_processes` to 2 in nginx.conf, and reload. Workers do the actual request handling; their number is a tuning choice. Check it yourself: `ps -o pid,ppid,cmd -C nginx` shows the master and exactly two worker processes.
 
 > `worker_processes auto;` (the default here) means one per CPU. Each
 > worker handles many connections at once (`worker_connections` in
@@ -46,12 +49,31 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## Files it may read
-Serve `/srv/site` for `site.lab.example`: its `index.html` says `site works`. Files 644, folders 755, owned by root. SELinux must allow it too: label `/srv/site` with a rule (`semanage fcontext`) so a relabel keeps it.
+Serve the folder `/srv/site` for the name `site.lab.example`, with an `index.html` that says `site works`. Make files 644 and folders 755, owned by root, and label `/srv/site` for SELinux with a rule (`semanage fcontext`) so that a relabel keeps it. Check it yourself: `curl -H 'Host: site.lab.example' http://127.0.0.1/` prints site works, and `ls -Zd /srv/site` shows httpd_sys_content_t.
 
-> On RHEL, nginx runs as SELinux type httpd_t and may read files of type
-> httpd_sys_content_t (/usr/share/nginx/html, /var/www). A folder made in
-> /srv gets var_t: the permissions say yes, SELinux says no, and the
-> client gets 403. `ls -Z`, then `ausearch -m AVC -ts recent`.
+> The server block uses `root`, the folder that request paths are looked
+> up under, and `index`, the file served for a folder:
+>
+> ```
+> server {
+>     listen 80;
+>     server_name site.lab.example;
+>     root /srv/site;
+>     index index.html;
+> }
+> ```
+>
+> On RHEL, nginx runs as the SELinux type httpd_t and may read files of
+> type httpd_sys_content_t (as in /usr/share/nginx/html and /var/www). A
+> folder made in /srv gets var_t: the permissions say yes, SELinux says
+> no, and the client gets 403. Add a rule and apply it:
+>
+> ```
+> semanage fcontext -a -t httpd_sys_content_t '/srv/site(/.*)?'
+> restorecon -Rv /srv/site
+> ```
+>
+> `ls -Z` shows labels; `ausearch -m AVC -ts recent` shows denials.
 
 ```hint
 Three things must allow it: a `root` for the server, the worker's user reaching the files (modes), and the SELinux type for web content (`ls -Z`; a rule, then restorecon).
@@ -81,7 +103,7 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## Not readable, on purpose
-Make `/srv/site/secret.html` (any text) readable by root only (600). From app it should now get 403, and the error log says why.
+Make `/srv/site/secret.html` (any text) readable by root only (mode 600). From app it should now get 403 Forbidden, and the error log should say why. This shows the worker, not root, opening files. Check it yourself: `curl -H 'Host: site.lab.example' http://127.0.0.1/secret.html` gets 403, and `tail -2 /var/log/nginx/error.log` says "Permission denied".
 
 > `tail /var/log/nginx/error.log`: "Permission denied" with the path. The
 > worker, not root, opens the file.

@@ -12,8 +12,10 @@ prompt says `student@lb`; if it says your own computer's name, you are in
 the wrong place. `sudo -i` there makes you root, as on the exam. (From a
 terminal of your own: `lab/ssh lb` in the course's folder.)
 
-NGINX is already installed on lb, not yet running. Start it, let clients
-reach it, and find your way around its configuration.
+NGINX is already installed on lb but not running. In this lesson you start
+it, let clients through the firewall, learn where its configuration lives
+and how it is read, and add a site of your own. Each step is checked from
+app, the other machine, the way a real client would reach lb.
 
 > NGINX is a web server, a reverse proxy, a load balancer, a content cache
 > and an API gateway: one program, one configuration language. One master
@@ -21,7 +23,11 @@ reach it, and find your way around its configuration.
 > processes (an ordinary user) handle the connections.
 
 ## Running, and at boot
-Start NGINX, and make it start at boot.
+Start NGINX now, and make it start at every boot. "Started" and "enabled" are separate in systemd: a service can be running now but not come back after a reboot. Check it yourself: `systemctl is-active nginx` and `systemctl is-enabled nginx` print active and enabled.
+
+> `systemctl enable --now nginx` does both. `systemctl status nginx`
+> shows the master process and its workers, and the last lines NGINX
+> logged: the first place to look when it will not start.
 
 ```hint
 One systemctl command starts a service and enables it at boot.
@@ -37,7 +43,18 @@ systemctl enable --now nginx
 ```
 
 ## Through the firewall
-From app, `curl http://lb/` should get the welcome page. Let http through lb's firewall, now and permanently.
+Let HTTP through lb's firewall, now and permanently, so that `curl http://lb/` from app gets NGINX's welcome page. NGINX can be running perfectly and still unreachable: the firewall is a separate gate. Check it yourself: `firewall-cmd --list-services` and `firewall-cmd --permanent --list-services` both show http.
+
+> firewalld keeps runtime rules (now) and permanent rules (at boot); add
+> the service to both:
+>
+> ```
+> firewall-cmd --add-service=http
+> firewall-cmd --permanent --add-service=http
+> ```
+>
+> `http` stands for TCP port 80; `https` for 443. Any other port is
+> added as `--add-port=8090/tcp`.
 
 ```hint
 firewalld knows http as a service; change the permanent rules and the ones in force (or reload after).
@@ -54,7 +71,7 @@ firewall-cmd -q --reload
 ```
 
 ## Where things are
-Look around: `nginx -V` (version, build options, paths), `/etc/nginx/nginx.conf`, `ls /etc/nginx/conf.d /etc/nginx/default.d`, and `nginx -T | less`. Then `Enter`.
+Look around before changing anything: `nginx -V` (version, build options, file paths), `/etc/nginx/nginx.conf`, `ls /etc/nginx/conf.d /etc/nginx/default.d`, and `nginx -T | less`. Knowing how the files fit together is half of every NGINX question. Then press `Enter`.
 
 > `nginx.conf` is the main file. Its contexts nest: main (the top) holds
 > `events {}` and `http {}`; `http` holds `server {}` blocks; a server holds
@@ -71,12 +88,26 @@ Look around: `nginx -V` (version, build options, paths), `/etc/nginx/nginx.conf`
 > all of it, includes resolved: what NGINX will really run.
 
 ## A server of your own
-Make `/etc/nginx/conf.d/hello.conf`: a server for `hello.lab.example` on port 80 that answers every request with `return 200 "hello from nginx\n";`. Then `nginx -t`, then reload.
+Make `/etc/nginx/conf.d/hello.conf`: a server for the name `hello.lab.example` on port 80 that answers every request with `return 200 "hello from nginx\n";`. Then check it with `nginx -t` and reload. A file per site in conf.d is the usual layout. Check it yourself: `curl -H 'Host: hello.lab.example' http://127.0.0.1/` prints hello from nginx.
 
+> A minimal server block:
+>
+> ```
+> server {
+>     listen 80;
+>     server_name hello.lab.example;
+>     return 200 "hello from nginx\n";
+> }
+> ```
+>
+> The `-H 'Host: ...'` in curl sends that name, as a browser would after
+> looking it up, so you can test a site before DNS knows it.
+>
 > `systemctl reload nginx` (or `nginx -s reload`) makes the master read
-> the configuration again and start new workers; the old ones finish what
-> they are doing first. A configuration that fails `nginx -t` is not
-> loaded: the old one keeps running.
+> the configuration again and start new workers; the old workers finish
+> what they are doing first, so nobody is cut off. A configuration that
+> fails `nginx -t` is not loaded at all: the old one keeps running,
+> which is why you test first.
 
 ```hint
 A `server {}` block needs `listen` and `server_name`; `return` answers with a code and a text. `nginx -t` names the file and line of a mistake.

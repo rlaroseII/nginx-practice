@@ -36,7 +36,11 @@ what the questions ask about (why, not only how).
   do; `$` opens a shell on lb beside the notes (its prompt says
   `student@lb`), and `sudo -i` there. From a terminal of your own:
   `lab/ssh lb` in this folder.
+- The box says the task, why it matters, and a command to check your own
+  work. The lesson's note, open beside it, explains the directives and the
+  mistakes people make: read it when the task is new to you.
 - Each step is checked every few seconds. Do it, and the box moves on.
+- `h` gives a hint without the answer; `h` again shows the solution.
 - Most lessons start from a clean lb, with NGINX already set up as far as
   the lesson needs (a pool of three backends, say).
 - `nginx -t` before every reload. `nginx -T` prints the whole

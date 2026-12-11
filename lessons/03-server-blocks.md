@@ -6,8 +6,11 @@ lab: clean
 ---
 # Server blocks and the default server
 
-Two sites on one address, told apart by the Host header, and a default
-for requests that name neither.
+One address can host many sites. NGINX tells them apart by the Host header
+each request carries, matched against the `server_name` of each server
+block, and a request whose name matches no server goes to the default
+server for that address and port. In this lesson: two sites, a default
+that catches everything else, and a wildcard name.
 
 ```setup
 set -e
@@ -31,7 +34,21 @@ systemctl enable -q --now nginx
 > says `listen 80 default_server;`.
 
 ## Two sites
-Serve `/srv/a` as `a.lab.example` and `/srv/b` as `b.lab.example`, each in its own file in `conf.d`.
+Serve the folder `/srv/a` as `a.lab.example` and `/srv/b` as `b.lab.example`, each site in its own file in `conf.d`. Same address, same port, two sites: the Host header decides. Check it yourself: `curl -H 'Host: a.lab.example' http://127.0.0.1/` and the same for b return different pages.
+
+> Two server blocks that differ only in `server_name` and `root`:
+>
+> ```
+> server {
+>     listen 80;
+>     server_name a.lab.example;
+>     root /srv/a;
+> }
+> ```
+>
+> and the same for b in a second file. Remember the SELinux label for
+> folders in /srv (as in the last lesson), and `nginx -t` before the
+> reload.
 
 ```hint
 Two server blocks with different `server_name`s and `root`s, each in its own .conf file in conf.d.
@@ -51,7 +68,7 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## Unknown names get 404
-A request for any other name (or for lb's address) should get `404` with the text `no such site`. Make a default server for that.
+Make a default server: any request for another name, or for lb's bare address, gets `404` with the text `no such site`. Without one, unknown names land on whichever server happens to be first, which may show a site to people who should not reach it. Check it yourself: `curl -i -H 'Host: nothing.example' http://127.0.0.1/` shows 404 and no such site.
 
 > `server_name _;` is only a name that matches nothing; what makes a
 > server the default is `default_server` on its `listen`. nginx.conf on
@@ -81,7 +98,16 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## Names with a wildcard
-Make `*.b.lab.example` (any name ending in `.b.lab.example`) serve site b too.
+Make `*.b.lab.example`, any name ending in `.b.lab.example`, serve site b too. Wildcards let one server answer for many subdomains. Check it yourself: `curl -H 'Host: x.b.lab.example' http://127.0.0.1/` returns site b's page.
+
+> `server_name` takes several names on one line, so add it beside the
+> existing one: `server_name b.lab.example *.b.lab.example;`. A `*` may
+> only stand at the start or the end of a name, as a whole part
+> (`*.example.com`, `www.example.*`). For anything else use a regular
+> expression: `server_name ~^(?<user>.+)\.b\.lab\.example$;`.
+>
+> Note that `*.b.lab.example` does not match `b.lab.example` itself; the
+> special form `.b.lab.example` matches both.
 
 ```hint
 A `server_name` takes several names, and a * at the start of one.

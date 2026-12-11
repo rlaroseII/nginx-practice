@@ -6,8 +6,11 @@ lab: clean
 ---
 # HTTPS
 
-The pool `backend` is ready behind lb, over plain HTTP. Terminate TLS on
-lb: clients speak HTTPS to it, it speaks HTTP to the backends.
+The pool `backend` is ready behind lb, over plain HTTP. In this lesson lb
+terminates TLS: clients speak HTTPS to lb, which decrypts, and lb speaks
+plain HTTP to the backends on the private network. You make a key and a
+certificate, serve HTTPS with them, allow only current versions of TLS,
+and send plain HTTP visitors to HTTPS.
 
 ```setup
 set -e
@@ -55,7 +58,7 @@ firewall-cmd -q --reload
 > `ssl_verify_client`) proves the client's to the server.
 
 ## A key and a certificate
-Make a 2048-bit RSA key `/etc/pki/nginx/private/lb.key` and a self-signed certificate `/etc/pki/nginx/lb.crt` for `lb.lab.example` (with `lb` as a second name), valid a year. The key: owned by root, readable by root only.
+Make a 2048-bit RSA key, `/etc/pki/nginx/private/lb.key`, and a self-signed certificate, `/etc/pki/nginx/lb.crt`, for `lb.lab.example` with `lb` as a second name, valid for a year. The key must be owned by root and readable by root only: anyone with it can pose as lb. Check it yourself: `openssl x509 -in /etc/pki/nginx/lb.crt -noout -subject -ext subjectAltName -dates`, and `ls -l /etc/pki/nginx/private/lb.key` shows -rw-------.
 
 > `openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout KEY -out
 > CRT -subj /CN=lb.lab.example -addext
@@ -84,7 +87,20 @@ chmod 600 /etc/pki/nginx/private/lb.key
 ```
 
 ## HTTPS
-Make lb's server also listen on 443 with TLS, using that key and certificate. From app, `curl -k https://lb/` should reach the pool.
+Make lb's server also listen on port 443 with TLS, using that key and certificate. From app, `curl -k https://lb/` should reach the pool (`-k` because the certificate is self-signed, so no client trusts it yet). Check it yourself: `curl -k -H 'Host: lb' https://127.0.0.1/` names an app, and `ss -ltn | grep 443` shows the port.
+
+> In lb's server block, beside the existing listen:
+>
+> ```
+> listen 443 ssl;
+> ssl_certificate     /etc/pki/nginx/lb.crt;
+> ssl_certificate_key /etc/pki/nginx/private/lb.key;
+> ```
+>
+> If app cannot connect, check that https is open in the firewall
+> (`firewall-cmd --list-services`). `nginx -t` loads the key and the
+> certificate, so a typo in a path or a key that does not match the
+> certificate shows up there.
 
 ```hint
 A second `listen` (443, with `ssl`) in the same server, and the two directives naming the certificate and the key. The firewall's https too.
@@ -101,7 +117,7 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## Only TLS 1.2 and 1.3
-Allow only TLS 1.2 and 1.3 on it.
+Allow only TLS 1.2 and 1.3 on it. Older versions have known weaknesses, and auditors check this first. Check it yourself: `nginx -T | grep ssl_protocols`, and `openssl s_client -connect 127.0.0.1:443 -tls1_2 </dev/null` connects.
 
 > `ssl_protocols TLSv1.2 TLSv1.3;` (`ssl_ciphers` picks the ciphers for
 > 1.2; 1.3's are fixed). `openssl s_client -connect lb:443 -tls1_1` from
@@ -127,7 +143,7 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## HTTP goes to HTTPS
-Plain HTTP requests for lb should get a permanent redirect (301) to the same URI over HTTPS.
+Plain HTTP requests for lb should get a permanent redirect (301) to the same URI over HTTPS. Visitors who type the name without https:// still end up encrypted. Check it yourself: `curl -i -H 'Host: lb' http://127.0.0.1/x` shows 301 and `Location: https://lb/x`.
 
 > A server of its own on port 80: `return 301 https://$host$request_uri;`,
 > and the TLS server on 443 only.

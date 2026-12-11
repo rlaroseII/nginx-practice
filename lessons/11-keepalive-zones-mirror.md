@@ -6,9 +6,11 @@ lab: clean
 ---
 # Shared memory, keepalives and mirroring
 
-The pool `backend` is ready in `/etc/nginx/conf.d/lb.conf`. Make its state
-shared by all workers, reuse connections to the backends, and copy live
-traffic to a test server.
+The pool `backend` is ready in `/etc/nginx/conf.d/lb.conf`. Three
+improvements a busy load balancer needs: share the pool's state between
+all worker processes, reuse connections to the backends instead of opening
+a new one for every request, and copy live traffic to a test server
+without the clients knowing.
 
 ```setup
 set -e
@@ -46,7 +48,7 @@ done
 ```
 
 ## A shared memory zone
-Give the upstream a shared memory zone: `zone backend 64k;`.
+Give the upstream a shared memory zone: `zone backend 64k;`. Without it, each worker process keeps its own view of the pool. Check it yourself: `nginx -T | grep 'zone backend'` and `nginx -t` passes.
 
 > Each worker is its own process. Without a zone, each keeps its own
 > round-robin position and its own count of failures, so with four
@@ -70,7 +72,7 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## Keep the connections open
-Keep up to 8 idle connections to the backends open for reuse. The backends' `/headers` shows lb's port: requests 1 and 4 (both to app1) should come from the same port.
+Keep up to 8 idle connections to the backends open for reuse. Opening a TCP connection per request costs time and ports. The backends' `/headers` shows lb's source port: requests 1 and 4 (both to app1) should come from the same port. Check it yourself: request `/headers` four times and compare the ports.
 
 > `keepalive 8;` in the upstream is only half of it: NGINX speaks HTTP/1.0
 > to backends and closes each connection unless the location also has
@@ -95,7 +97,7 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## A copy of every request
-Send a copy of every request to `app:8085` (the mirror), whose answers are thrown away. Its `/_admin/count` should grow with each request to lb.
+Send a copy of every request to `app:8085`, the mirror, whose answers are thrown away; the clients see only the real backend's answers. Mirroring lets you try a new version on real traffic. Check it yourself: `curl http://app:8085/_admin/count` grows by one for each request to lb.
 
 > `mirror /mirror;` in the location, and an `internal` location
 > `/mirror` that proxies to the mirror with the original URI. The client

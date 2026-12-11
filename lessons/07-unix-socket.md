@@ -7,8 +7,10 @@ lab: clean
 # A backend on a Unix socket
 
 An application on lb itself listens on a Unix socket,
-`/run/lab-sock/app.sock`, not on a port: the way PHP-FPM, gunicorn or
-uWSGI often run beside NGINX. Put it on the web.
+`/run/lab-sock/app.sock`, not on a network port: the way PHP-FPM, gunicorn
+or uWSGI often run beside NGINX. A socket is a file that programs on the
+same machine connect to, faster than TCP and invisible from outside. In
+this lesson you put that application on the web.
 
 ```setup
 set -e
@@ -22,7 +24,6 @@ import os, socketserver
 from http.server import BaseHTTPRequestHandler
 
 PATH = "/run/lab-sock/app.sock"
-
 
 class Handler(BaseHTTPRequestHandler):
     def address_string(self):
@@ -39,10 +40,8 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
-
 
 os.makedirs(os.path.dirname(PATH), exist_ok=True)
 try:
@@ -71,7 +70,16 @@ systemctl enable -q --now nginx
 > anything off this machine to reach.
 
 ## Proxy to the socket
-`sock.lab.example` passes every request to the socket: `proxy_pass http://unix:/run/lab-sock/app.sock;` (the colon after the path, if you add a URI, ends the path). From app it should say `served over a socket`.
+Make the name `sock.lab.example` pass every request to the socket, with `proxy_pass http://unix:/run/lab-sock/app.sock;`. From app it should say `served over a socket`. Check it yourself: `curl -H 'Host: sock.lab.example' http://127.0.0.1/`.
+
+> The address is written `unix:` then the socket's path. If you add a
+> URI after it, a colon ends the path:
+> `http://unix:/run/app.sock:/api/`.
+>
+> The worker (user nginx) opens the socket, so it needs write permission
+> on the socket file and search (x) permission on every folder above it.
+> If you get 502, the error log says which: "Permission denied" or "No
+> such file or directory".
 
 ```hint
 The step gives the form. If it fails, the error log says whether it is the path, the permissions, or SELinux.
@@ -96,7 +104,15 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## As an upstream
-Make it an upstream `sockapp` with `server unix:/run/lab-sock/app.sock;`, and proxy to that (an upstream can mix sockets and addresses).
+Make the socket an upstream named `sockapp`, with `server unix:/run/lab-sock/app.sock;`, and proxy to that instead. An upstream can mix sockets and network addresses, and gets the pool's features (keepalive, failover). Check it yourself: `nginx -T | grep -A2 'upstream sockapp'`, and the page still answers.
+
+> ```
+> upstream sockapp {
+>     server unix:/run/lab-sock/app.sock;
+> }
+> ```
+>
+> and `proxy_pass http://sockapp;` in the location.
 
 ```hint
 An `upstream` takes `server unix:PATH;` like an address; proxy_pass then names the upstream.

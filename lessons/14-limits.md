@@ -6,8 +6,11 @@ lab: clean
 ---
 # Rate, connection and bandwidth limits
 
-The pool `backend` is ready behind lb. Protect it: a cap on requests per
-second per client, on connections at once, and on download speed.
+The pool `backend` is ready behind lb. Limits protect it from too much
+traffic, whether from a bug, an abusive client or an attack: a cap on
+requests per second per client, on connections in progress at once, and on
+download speed. Each limit refuses or slows down the excess while everyone
+else is served normally.
 
 ```setup
 set -e
@@ -55,7 +58,24 @@ head -c 200000 /dev/urandom > /usr/share/nginx/html/big.bin
 > `limit_conn_zone`, in http), keyed by `$binary_remote_addr` per client.
 
 ## Requests per second
-Under `/api/`, allow each client 1 request per second with a burst of 3 (`nodelay`), and refuse the rest with `429`. Ten quick requests from app: some 200, the rest 429.
+Under `/api/`, allow each client 1 request per second with a burst of 3 (`nodelay`), and refuse the rest with `429 Too Many Requests`. Ten quick requests from app: some 200, the rest 429. Check it yourself: `for i in $(seq 10); do curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: lb' http://127.0.0.1/api/; done`.
+
+> The zone, in http, one counter per client address:
+>
+> ```
+> limit_req_zone $binary_remote_addr zone=api:10m rate=1r/s;
+> ```
+>
+> and in the location:
+>
+> ```
+> limit_req zone=api burst=3 nodelay;
+> limit_req_status 429;
+> ```
+>
+> `$binary_remote_addr` is the client's address in a compact form, so
+> the zone holds more clients. Without `nodelay`, the burst would be
+> queued and released one per second instead of answered at once.
 
 ```hint
 `limit_req_zone` (in http: a key, a zone, a rate) and `limit_req` in the location (zone, burst, nodelay). Another directive sets the refusal's status.
@@ -74,7 +94,15 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## One at a time
-Under `/slow`, allow each client one request in progress at a time, and refuse others with `429`. Two at once from app: one 200, one 429.
+Under `/slow`, allow each client one request in progress at a time, and refuse others with `429`. Two at once from app: one 200, one 429. Connection limits suit slow, expensive pages. Check it yourself: start `curl -s -H 'Host: lb' 'http://127.0.0.1/slow?s=3' &` and at once a second one: one gets 429.
+
+> ```
+> limit_conn_zone $binary_remote_addr zone=perip:10m;
+> ```
+>
+> in http, and in the location `limit_conn perip 1;` and
+> `limit_conn_status 429;`. limit_conn counts requests being processed
+> at this moment, not requests over time.
 
 ```hint
 Connections, not requests: `limit_conn_zone` and `limit_conn`, with the same kind of status directive.
@@ -99,7 +127,7 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## Slower downloads
-`/big.bin` (200 KB, served by lb itself from /usr/share/nginx/html) should download at no more than 50 KB/s: about 4 seconds.
+Make `/big.bin` (200 KB, served by lb itself from /usr/share/nginx/html) download at no more than 50 KB/s, so it takes about 4 seconds. Throttling keeps a few big downloads from filling the link. Check it yourself: `curl -o /dev/null -w '%{time_total}\n' -H 'Host: lb' http://127.0.0.1/big.bin` shows about 4.
 
 > `location = /big.bin { root /usr/share/nginx/html; limit_rate 50k; }`.
 > limit_rate is per connection; `limit_rate_after 100k` would send the

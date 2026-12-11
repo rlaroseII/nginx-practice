@@ -6,8 +6,12 @@ lab: clean
 ---
 # Weights and algorithms
 
-lb is a load balancer already: the upstream `backend` (app1, app2, app3)
-in `/etc/nginx/conf.d/lb.conf`, round robin. Change how it chooses.
+lb is already a load balancer: the upstream `backend` (app1, app2, app3)
+in `/etc/nginx/conf.d/lb.conf`, using round robin. Round robin assumes the
+servers are equal and every request costs the same. When they are not, you
+change how NGINX chooses: weights for unequal servers, least connections
+for unequal requests, and hashing when the same client or the same page
+must keep reaching the same server.
 
 ```setup
 set -e
@@ -53,7 +57,18 @@ done
 > per upstream. least_time is NGINX Plus.
 
 ## Weights
-Give app1 three times the share of app2 and app3 (weight 3, 1 and 1). Ten requests: six to app1.
+Give app1 three times the share of app2 and app3: weights 3, 1 and 1. Weights suit a pool where one machine is bigger than the others. Check it yourself: of ten requests, about six reach app1.
+
+> `weight=N` on a server line; the default is 1:
+>
+> ```
+> server app:8081 weight=3;
+> server app:8082;
+> server app:8083;
+> ```
+>
+> Out of every five requests, three go to app1. NGINX spreads them
+> smoothly (app1, app2, app1, app3, app1...) rather than in a block.
 
 ```hint
 A server's parameter for its share; the others default to 1.
@@ -71,7 +86,7 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## The least busy one
-Switch the pool to least connections (keep the weights). Every request should still be answered.
+Switch the pool to least connections, keeping the weights. Every request should still be answered. Least connections suits requests that take very different times to serve. Check it yourself: `nginx -T | grep least_conn`, and ten requests all succeed.
 
 > With least_conn a slow server collects fewer new requests: it holds its
 > connections longer. Round robin would keep sending it its share.
@@ -92,7 +107,7 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## The same client, the same server
-Make each client always reach the same server, by its address. Ten requests from app should all reach one app.
+Make each client always reach the same server, chosen by its address. Ten requests from app should all reach one app. Some applications keep a user's session in the server's memory, and need this. Check it yourself: from lb, ten requests all name the same app.
 
 > ip_hash is persistence without cookies: it breaks when many clients
 > share an address (one office behind NAT lands on one server), and
@@ -115,7 +130,13 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## The same page, the same server
-Instead of the client's address, choose by the request's URI, consistently (`hash $request_uri consistent`). `/a` should always reach one server.
+Choose the server by the request's URI instead of the client's address, consistently: `hash $request_uri consistent`. `/a` should always reach the same server. Hashing by URI keeps each page's cache warm on one backend. Check it yourself: ten requests for `/a` name one app; `/b` may name another.
+
+> `hash KEY;` picks the server from any key you choose: the URI, a
+> cookie (`$cookie_session`), a header. With `consistent` (ketama
+> hashing), adding or removing a server moves only a few keys to new
+> servers; without it, almost every key moves. Only one method per
+> upstream: replace ip_hash with the hash line.
 
 ```hint
 `hash KEY` takes any variable, and one word that keeps keys in place when servers change.

@@ -31,4 +31,4 @@ if [ "$all" -eq 1 ]; then
     rm -rf "${CACHE:?}" "${LAB_DIR:?}/.state"
     echo "removed the network, the storage pool and the image too"
 fi
-echo "done"
+echo "done: lab/up builds the lab again"

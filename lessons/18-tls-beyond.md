@@ -6,10 +6,11 @@ lab: clean
 ---
 # TLS to the backend, passthrough, client certificates
 
-app also serves HTTPS on 8443 (`served by app-tls`), with a certificate
-for `app.lab.example` from the lab's own CA. Encrypt lb's traffic to it
-and check its certificate; pass TLS through untouched; then make lb ask
-clients for a certificate of their own.
+app also serves HTTPS on port 8443 (`served by app-tls`), with a
+certificate for `app.lab.example` from the lab's own certificate authority
+(CA). In this lesson lb encrypts its own traffic to app and checks app's
+certificate (end-to-end TLS), passes TLS through without decrypting it,
+and then asks clients for certificates of their own (mutual TLS).
 
 ```setup
 set -e
@@ -63,7 +64,13 @@ chmod 600 /etc/pki/nginx/private/lb.key
 > hello, and forwards the bytes).
 
 ## Trust the lab's CA
-Fetch the lab CA's certificate from app (`curl http://app:8081/_admin/ca.pem`) to `/etc/pki/nginx/lab-ca.crt`. Then `curl --cacert /etc/pki/nginx/lab-ca.crt https://app.lab.example:8443/` on lb should work, without `-k`.
+Fetch the lab CA's certificate from app (`curl http://app:8081/_admin/ca.pem`) and save it as `/etc/pki/nginx/lab-ca.crt`. Trusting a CA means trusting every certificate it signs. Check it yourself: `curl --cacert /etc/pki/nginx/lab-ca.crt https://app.lab.example:8443/` on lb works, without `-k`.
+
+> `curl -o /etc/pki/nginx/lab-ca.crt http://app:8081/_admin/ca.pem`.
+> `openssl x509 -in /etc/pki/nginx/lab-ca.crt -noout -subject -issuer`
+> shows a CA's subject and issuer are the same: it signed itself, as
+> root CAs do. Fetching a CA over plain HTTP is fine in a lab; on a real
+> network, get it by a channel you trust.
 
 ```hint
 curl's `-o` saves the answer to a file. Then curl's `--cacert` uses it to check app's certificate.
@@ -79,7 +86,7 @@ curl -s -o /etc/pki/nginx/lab-ca.crt http://app:8081/_admin/ca.pem
 ```
 
 ## End to end, verified
-Under `/secure/`, lb proxies to `https://app:8443`, checking app's certificate against the lab CA for the name `app.lab.example`. From app, `curl http://lb/secure/` says `served by app-tls`.
+Under `/secure/`, make lb proxy to `https://app:8443`, checking app's certificate against the lab CA, for the name `app.lab.example`. From app, `curl http://lb/secure/` says `served by app-tls`. Without verification, lb would happily talk to an impostor. Check it yourself: `curl -H 'Host: lb' http://127.0.0.1/secure/`.
 
 > `proxy_ssl_verify on;` (off by default: NGINX would accept any
 > certificate), `proxy_ssl_trusted_certificate` (the CA),
@@ -103,7 +110,7 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## Passthrough
-On TCP port 8444, pass TLS through to `app:8443` without decrypting it. From app, `openssl s_client -connect lb:8444 -servername app.lab.example` should show app's own certificate.
+On TCP port 8444, pass TLS through to `app:8443` without decrypting it. lb never holds app's key, which some compliance rules require. From app, `openssl s_client -connect lb:8444 -servername app.lab.example` should show app's own certificate. Check it yourself: on lb, `openssl s_client -connect 127.0.0.1:8444 -servername app.lab.example </dev/null 2>/dev/null | grep subject` names app.lab.example.
 
 > A `stream` server (top level of nginx.conf, as in lesson 12) with
 > `proxy_pass app:8443;`. To send different names to different backends
@@ -135,12 +142,24 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## Clients prove who they are
-Make a CA for clients (`/etc/pki/nginx/clients-ca.crt`, its key beside it in `private/`), and from it a certificate for `CN=ops`: `/root/client.crt` and `/root/client.key`. Then a server on 8445 (TLS, lb's certificate) that requires a client certificate from that CA and answers `hello CN=ops` (`$ssl_client_s_dn`).
+Make a CA for clients (`/etc/pki/nginx/clients-ca.crt`, its key beside it in `private/`), and from it a certificate for `CN=ops`: `/root/client.crt` and `/root/client.key`. Then a server on port 8445 (TLS, with lb's certificate) that requires a client certificate from that CA and answers `hello CN=ops` (`$ssl_client_s_dn`). Check it yourself: `curl -k --cert /root/client.crt --key /root/client.key https://127.0.0.1:8445/`, and without them a 400.
 
-> `ssl_client_certificate` (the CA clients' certificates must come
-> from) and `ssl_verify_client on;` (`optional` lets the request in and
-> sets `$ssl_client_verify`). No certificate: 400 "No required SSL
-> certificate was sent". Mutual TLS: each side proves itself.
+> Making the CA and the client's certificate, in /etc/pki/nginx:
+>
+> ```
+> openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+>     -keyout private/clients-ca.key -out clients-ca.crt -subj /CN=clients-ca
+> openssl req -newkey rsa:2048 -nodes -keyout /root/client.key \
+>     -out /root/client.csr -subj /CN=ops
+> openssl x509 -req -in /root/client.csr -CA clients-ca.crt \
+>     -CAkey private/clients-ca.key -days 365 -out /root/client.crt
+> ```
+>
+> Then in the server: `ssl_client_certificate` (the CA that clients'
+> certificates must come from) and `ssl_verify_client on;` (`optional`
+> would let the request in and set `$ssl_client_verify`). Without a
+> certificate the client gets 400 "No required SSL certificate was
+> sent". Mutual TLS: each side proves itself.
 
 ```hint
 Make the CA, then a key, a request and a certificate signed with it (`openssl x509 -req -CA ... -CAkey ...`). The server: `ssl_verify_client on;` and `ssl_client_certificate`.

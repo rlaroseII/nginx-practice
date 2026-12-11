@@ -6,8 +6,11 @@ lab: clean
 ---
 # Locations, and which one wins
 
-A server for `loc.lab.example` is ready in `/etc/nginx/conf.d/loc.conf`:
-everything answers `prefix`, and the server adds the header `X-Site`. Add
+Within a server, `location` blocks decide what happens to each request by
+its path (the URI). Several locations often match the same path, and which
+one wins follows fixed rules, a favourite exam topic. A server for
+`loc.lab.example` is ready in `/etc/nginx/conf.d/loc.conf`: everything
+answers `prefix`, and the server adds the header `X-Site`. You will add
 locations and predict which one answers.
 
 ```setup
@@ -36,7 +39,11 @@ systemctl reload nginx
 > first that matches wins; if none does, the longest prefix does.
 
 ## An exact match
-`/status` (exactly) answers `exact`.
+Make the path `/status`, exactly, answer `exact`. An exact match is checked first and wins outright, which also makes it the fastest. Check it yourself: `curl -H 'Host: loc.lab.example' http://127.0.0.1/status` prints exact, but `/status/x` still prints prefix.
+
+> `location = /status { return 200 "exact\n"; }`. The `=` means only
+> this exact path, nothing below it. Use it for paths hit on every page
+> view, such as `/` or a health check.
 
 ```hint
 Location modifiers: `=` exact, `^~` prefix that stops the search, `~` and `~*` regular expressions, none for a plain prefix.
@@ -54,7 +61,19 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## A regular expression
-Any URI ending in `.css` answers `regex`, and any ending in `.php` gets 403.
+Make any path ending in `.css` answer `regex`, and any path ending in `.php` get 403. Regular-expression locations match by pattern rather than by prefix. Check it yourself: `/x/site.css` prints regex, and `/index.php` gets 403.
+
+> `location ~ PATTERN` is a case-sensitive regular expression, `~*`
+> ignores case. `$` anchors the end of the path and `\.` is a literal
+> dot:
+>
+> ```
+> location ~ \.css$ { return 200 "regex\n"; }
+> location ~ \.php$ { return 403; }
+> ```
+>
+> Regular expressions are tried in the order they appear in the file,
+> and the first that matches wins, so order matters among them.
 
 ```hint
 A `~` location takes a regular expression; anchor it at the end of the URI. The dot needs a backslash.
@@ -72,7 +91,7 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## A prefix that beats the regex
-Everything under `/static/` answers `static`, even `/static/site.css`.
+Make everything under `/static/` answer `static`, even `/static/site.css`, which the `.css` regex would otherwise take. Check it yourself: `curl -H 'Host: loc.lab.example' http://127.0.0.1/static/site.css` prints static.
 
 > A plain `location /static/` would lose to the `.css` regex. `^~` stops
 > the regex search when this prefix is the longest match.
@@ -93,7 +112,7 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## The header that disappears
-Under `/api/`, answer `api` and add the header `X-Api: yes`, and keep sending `X-Site` there too.
+Under `/api/`, answer `api` and add the response header `X-Api: yes`, and keep sending `X-Site` there too. This step is about an inheritance rule that surprises almost everyone. Check it yourself: `curl -i -H 'Host: loc.lab.example' http://127.0.0.1/api/` shows both X-Api and X-Site.
 
 > Add `add_header X-Api yes;` in the location alone, and `X-Site` stops:
 > a location with any add_header of its own inherits none from the

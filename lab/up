@@ -86,9 +86,9 @@ preflight() {
     while [ ! -d "$where" ]; do where=$(dirname "$where"); done
     local free_gb
     free_gb=$(df -P -BG "$where" | awk 'NR == 2 { gsub("G", "", $4); print $4 }')
-    [ "$free_gb" -ge 10 ] || die "only ${free_gb} GiB free under $where; the lab wants 10"
+    [ "$free_gb" -ge 10 ] || die "only ${free_gb} GiB free under $where; the lab wants 10. Free some space there, or put the lab on a bigger disk: NGINX_POOL_DIR=/path/to/folder sh lab/up"
     if grep -q "^$SUBNET\." <<<"$(ip -4 route 2>/dev/null || true)" && ! sudo virsh -q -c "$CONNECT" net-info "$NET" >/dev/null 2>&1; then
-        die "$SUBNET.0/24 is already in use on this computer (ip route); the lab needs it"
+        die "$SUBNET.0/24 is already in use on this computer, and the lab needs it. ip route | grep $SUBNET shows what has it (another lab, a VPN): stop that, then run lab/up again"
     fi
     note "ok: $(nproc) CPUs, $avail_mb MiB free, ${free_gb} GiB free under $where"
 }

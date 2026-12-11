@@ -6,9 +6,11 @@ lab: clean
 ---
 # A content cache
 
-The pool `backend` is ready behind lb. Make lb keep copies of what the
-backends send, so repeat requests never reach them. `/cacheable` answers
-with the time, and says it may be cached for 60 seconds.
+The pool `backend` is ready behind lb. A content cache makes lb keep
+copies of what the backends send, so repeated requests are answered from
+lb's disk and never reach the backends: faster for clients, lighter for
+servers. `/cacheable` answers with the current time and says it may be
+cached for 60 seconds, so you can see when an answer came from the cache.
 
 ```setup
 set -e
@@ -60,7 +62,24 @@ done
 > `proxy_cache_key` says otherwise.
 
 ## Cache it
-Make a cache in `/var/cache/nginx/lab` with the zone `lab` (10 MB of keys, at most 100 MB on disk). Use it for everything under `/`, and add the header `X-Cache-Status: $upstream_cache_status`. Two requests for `/cacheable` should get the same answer, the second a `HIT`.
+Make a cache in `/var/cache/nginx/lab` with the keys zone `lab` (10 MB of keys, at most 100 MB on disk). Use it for everything under `/`, and add the response header `X-Cache-Status: $upstream_cache_status`. Two requests for `/cacheable` should get the same answer, the second a `HIT`. Check it yourself: `curl -i -H 'Host: lb' http://127.0.0.1/cacheable` twice.
+
+> In http (in a conf.d file is fine):
+>
+> ```
+> proxy_cache_path /var/cache/nginx/lab keys_zone=lab:10m max_size=100m;
+> ```
+>
+> and in the location, beside proxy_pass:
+>
+> ```
+> proxy_cache lab;
+> add_header X-Cache-Status $upstream_cache_status;
+> ```
+>
+> `$upstream_cache_status` is MISS (not in the cache, fetched), HIT
+> (served from it), EXPIRED, BYPASS and a few more: the quickest way to
+> see what the cache did.
 
 ```hint
 `proxy_cache_path` (in http) makes the cache and its keys zone; `proxy_cache NAME;` in a location uses it. `$upstream_cache_status` says HIT or MISS.
@@ -80,7 +99,12 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## A default lifetime
-Responses that say nothing about caching (like `/`) should be cached for 10 seconds when they are 200s. Two requests for `/` within 10 seconds: the second a `HIT`.
+Make responses that say nothing about caching (like `/`) be cached for 10 seconds when they are 200s. Two requests for `/` within 10 seconds: the second a `HIT`. Check it yourself: request `/` twice quickly, then again after 10 seconds, and watch X-Cache-Status.
+
+> `proxy_cache_valid 200 10s;` in the location. It applies only when the
+> backend sends no Cache-Control or Expires of its own: those win.
+> `proxy_cache_valid 200 302 10m; proxy_cache_valid 404 1m;` sets
+> different times per status.
 
 ```hint
 `proxy_cache_valid` gives a lifetime by status code, for answers that do not say themselves.
@@ -98,7 +122,7 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## Never cache the API
-Requests under `/api/` must always reach a backend: never served from the cache, never stored.
+Make requests under `/api/` always reach a backend: never answered from the cache, never stored in it. Dynamic answers that differ per user must not be cached. Check it yourself: two requests for `/api/x` in a row never show X-Cache-Status: HIT.
 
 > A location without proxy_cache does it; inside a cached location,
 > `proxy_cache_bypass` (do not answer from the cache) and

@@ -6,8 +6,11 @@ lab: clean
 ---
 # Logging
 
-The pool `backend` is ready behind lb. Log what an operator of a load
-balancer needs: which backend answered, and how long it took.
+The pool `backend` is ready behind lb. The default access log says who
+asked for what; an operator of a load balancer also needs to know which
+backend answered, and how long each part took. In this lesson: a log
+format of your own, a separate error log for one site, and finding the
+slow requests in it.
 
 ```setup
 set -e
@@ -52,7 +55,17 @@ done
 > /var/log/nginx by default.
 
 ## Which backend, how fast
-Define the log format `lb`: `$remote_addr $status $request_time $upstream_addr $upstream_response_time "$request"`, and log lb's server with it to `/var/log/nginx/lb-access.log`.
+Define the log format `lb` as `$remote_addr $status $request_time $upstream_addr $upstream_response_time "$request"`, and log lb's server with it to `/var/log/nginx/lb-access.log`. Check it yourself: after a request, `tail -1 /var/log/nginx/lb-access.log` shows the backend's address and two times.
+
+> `log_format` belongs in http (a conf.d file is inside http):
+>
+> ```
+> log_format lb '$remote_addr $status $request_time $upstream_addr '
+>               '$upstream_response_time "$request"';
+> ```
+>
+> and in lb's server: `access_log /var/log/nginx/lb-access.log lb;`. A
+> server with its own access_log stops writing to the main one.
 
 ```hint
 `log_format NAME '...';` goes in http; `access_log PATH NAME;` in the server uses it.
@@ -72,7 +85,11 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## Its own error log
-Give lb's server its own error log, `/var/log/nginx/lb-error.log`, at level `warn`.
+Give lb's server its own error log, `/var/log/nginx/lb-error.log`, at the level `warn`. Separate logs make one site's problems easier to find. Check it yourself: `nginx -T | grep lb-error` shows the line, and the file exists after the reload.
+
+> `error_log /var/log/nginx/lb-error.log warn;` in the server block. The
+> level is the least severe that is logged: warn logs warn, error, crit,
+> alert and emerg, but not notice or info.
 
 ```hint
 `error_log PATH LEVEL;` works in a server block too.
@@ -90,7 +107,7 @@ nginx -t -q && systemctl reload nginx
 ```
 
 ## Find the slow one
-Send a few requests through lb to `/slow?s=2` (from lb: `curl -H 'Host: lb' http://127.0.0.1/slow?s=2`), then read lb-access.log: `$request_time` and `$upstream_response_time` say how long, `$upstream_addr` who. `awk '$3 > 1' /var/log/nginx/lb-access.log` lists the slow ones. Then `Enter`.
+Send a few requests through lb to `/slow?s=2` (on lb: `curl -H 'Host: lb' 'http://127.0.0.1/slow?s=2'`), then read lb-access.log: `$request_time` and `$upstream_response_time` say how long, `$upstream_addr` which backend. `awk '$3 > 1' /var/log/nginx/lb-access.log` lists the slow ones. Then press `Enter`.
 
 > $request_time is the whole request as the client saw it;
 > $upstream_response_time only the backend's part. A big difference
